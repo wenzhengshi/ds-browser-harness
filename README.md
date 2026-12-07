@@ -6,6 +6,32 @@ DS Browser Harness 是一个运行在浏览器中的 AI Agent 工作台。它使
 
 当前版本：`0.1.0`
 
+## 上游项目与二开说明
+
+本项目是独立二次开发项目，不是任何模型提供商或上游项目的官方发行版。
+
+直接参考或复用的主要上游项目：
+
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，MIT License。参考版本为 `0.1.0-rc.5`。
+  - 复用 `@deepseek-ai/dsh-client-ui-tool` 的工具卡
+  - 复用 `@deepseek-ai/dsh-client-ui-primitives` 的按钮、ReadBlock 等基础组件
+  - 复用 `@deepseek-ai/dsh-client-ui-attachment` 的图片与灯箱组件
+  - 参考 DSH Browser Runtime 的会话、工具、工作区和事件契约
+- [Cordis](https://github.com/cordiverse/cordis)，MIT License。通过 DeepSeek Harness 间接使用。
+- [Three.js](https://github.com/mrdoob/three.js)，MIT License。用于浏览器内 Three.js 视频生成。
+
+DS Browser Harness 的主要二开内容：
+
+- 将 Harness Runtime 映射为纯浏览器 Runtime
+- IndexedDB 会话、附件和文件工作区
+- 浏览器文件、搜索、识图与任意二进制工具
+- 浏览器端生成器注册表
+- Canvas/Three.js MediaRecorder 视频生成
+- API Key 直连和本地搜索代理
+- chat-demo 界面的本地适配与重新品牌化
+
+其他依赖和完整许可证清单见 `THIRD_PARTY_NOTICES.md`。上游版权声明保留在 `UPSTREAM_LICENSE`，MIT 许可要求不得删除。
+
 ## 单文件版本
 
 直接双击：
@@ -17,6 +43,8 @@ standalone.html
 运行时模块、工具卡 UI、CSS 和 Three.js 已全部内嵌，不依赖本地静态服务。API Key 在“设置”中填写。
 
 联网搜索和网页读取受浏览器跨域限制；需要这两项时再启动 `server.mjs`。
+
+`app.html` 是需要本地服务版本的入口，不能在没有启动 `server.mjs` 时直接双击。出现 `Failed to fetch dynamically imported module .../js/idb.js` 时，应改用 `standalone.html`，或先运行 `start.cmd`。
 
 ## 功能
 
