@@ -40,7 +40,22 @@ const credentialOriginAllowed = (origin) =>
   origin === "null" ||
   /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(origin);
 
-const webToolOriginAllowed = credentialOriginAllowed;
+const sameOriginAllowed = (origin, requestHost) => {
+  if (!origin || !requestHost) return false;
+  try {
+    const parsed = new URL(origin);
+    return (
+      ["http:", "https:"].includes(parsed.protocol) &&
+      parsed.host === requestHost
+    );
+  } catch {
+    return false;
+  }
+};
+
+const webToolOriginAllowed = (origin, requestHost) =>
+  credentialOriginAllowed(origin) ||
+  sameOriginAllowed(origin, requestHost);
 
 function corsHeaders(origin) {
   return {
@@ -366,7 +381,7 @@ const server = createServer(async (request, response) => {
       ].includes(url.pathname)
     ) {
       const origin = request.headers.origin;
-      if (!webToolOriginAllowed(origin)) {
+      if (!webToolOriginAllowed(origin, request.headers.host)) {
         sendJson(response, 403, { error: "forbidden" });
         return;
       }
