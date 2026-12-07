@@ -393,7 +393,7 @@ async function serveStatic(request, response, pathname) {
       sendJson(response, 404, { error: "not-found" });
       return;
     }
-    filePath = resolve(root, "index.html");
+    filePath = resolve(root, "app.html");
   }
   await serveFile(request, response, filePath);
 }
@@ -474,6 +474,17 @@ const server = createServer(async (request, response) => {
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
       sendJson(response, 405, { error: "method-not-allowed" });
+      return;
+    }
+    if (
+      url.pathname !== "/app.html" &&
+      /\/app\.html$/i.test(url.pathname)
+    ) {
+      response.writeHead(302, {
+        location: "/",
+        "cache-control": "no-store",
+      });
+      response.end();
       return;
     }
     if (url.pathname === "/" || url.pathname === "/index.html") {
