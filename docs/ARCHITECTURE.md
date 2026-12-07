@@ -2,7 +2,7 @@
 
 - `app.html`: browser application bundle
 - `server.mjs`: local static server and web-search/read proxy
-- `js/idb.js`: IndexedDB persistence
+- `js/idb.js`: IndexedDB persistence and per-conversation workspace allocation
 - `js/browser-fs.js`: virtual and mounted-file workspace
 - `js/tools.js`: browser tools
 - `js/browser-generators.js`: browser-native generator registry

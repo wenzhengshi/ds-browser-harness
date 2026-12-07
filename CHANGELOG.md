@@ -5,6 +5,7 @@
 - Initial open-source release candidate
 - Self-contained `standalone.html` with embedded runtime, tool UI, CSS and Three.js
 - Browser-native agent workspace backed by IndexedDB
+- Per-conversation browser workspaces so files and generated artifacts stay isolated
 - File, ZIP and arbitrary binary tools
 - Web search and URL reading proxy
 - Image vision input

@@ -1,6 +1,7 @@
 import { BrowserWorkspaceFS } from "./browser-fs.js";
 import { LLMClient } from "./llm.js";
 import { createBrowserTools } from "./tools.js";
+import { ensureSessionWorkspace } from "./idb.js";
 
 const DEFAULT_CONFIG = {
   apiFormat: "anthropic",
@@ -149,14 +150,17 @@ export class BrowserHarnessRuntime {
   }
 
   async createSession({
-    title = "新对话",
-    workspaceId = this.workspace?.id,
     id = crypto.randomUUID(),
+    title = "新对话",
+    workspaceId,
   } = {}) {
+    const sessionWorkspace = workspaceId
+      ? null
+      : await ensureSessionWorkspace(this.storage, id, { title });
     const session = {
       id,
       title,
-      workspaceId,
+      workspaceId: workspaceId || sessionWorkspace.id,
       status: "idle",
       createdAt: Date.now(),
       updatedAt: Date.now(),

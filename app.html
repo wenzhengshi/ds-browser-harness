@@ -4218,6 +4218,24 @@
     },
   ];
 
+  const allocateMockSessionId = () => {
+    let next = Number(mockState.nextSessionId) || 93001;
+    for (const session of mockState.sessions) {
+      const value = Number(session?.id);
+      if (Number.isFinite(value) && value >= next) {
+        next = Math.floor(value) + 1;
+      }
+    }
+    for (const id of mockState.forkedHistories.keys()) {
+      const value = Number(id);
+      if (Number.isFinite(value) && value >= next) {
+        next = Math.floor(value) + 1;
+      }
+    }
+    mockState.nextSessionId = next + 1;
+    return String(next);
+  };
+
   const mockState = {
     sessions: sessionFixtures.map((item) => ({
       id: String(item.id),
@@ -7125,7 +7143,7 @@
     }
 
     if (path === "/api/v0/chat_session/create") {
-      const id = String(mockState.nextSessionId++);
+      const id = allocateMockSessionId();
       const session = {
         id,
         title: "新对话",
@@ -7478,7 +7496,7 @@
     }
 
     if (path === "/api/v0/share/fork") {
-      const id = String(mockState.nextSessionId++);
+      const id = allocateMockSessionId();
       const share =
         mockState.shares.get(String(body.share_id || "")) ||
         [...mockState.shares.values()][0];
@@ -8977,6 +8995,8 @@
   const WORKSPACE_TOGGLE_ID = "chat-demo-harness-workspace-toggle";
   const WORKSPACE_DRAWER_ID = "chat-demo-harness-workspace-drawer";
   const TOOL_RUNS_STORAGE_KEY = "chat-demo:harness-tool-runs-v1";
+  const DRAFT_SESSION_STORAGE_KEY =
+    "chat-demo:harness-draft-session-v1";
   const MAX_STEPS = 8;
   const toolHosts = new Map();
   const imagePreviewUrls = new Set();
@@ -8990,6 +9010,11 @@
     workspace: null,
     tools: null,
     contextPromise: null,
+    workspaceSwitchPromise: null,
+    sessionId: null,
+    draftSessionId: "",
+    workspaceSessionKey: "",
+    lastRouteSignature: "",
     drawerOpen: false,
     activity: [],
     activeStreams: 0,
@@ -9128,7 +9153,7 @@
     return textFromContent(message?.content);
   };
 
-  const requestMessages = async (body) => {
+  const requestMessages = async (body, workspaceFs = harnessState.fs) => {
     const output = [];
     for (const message of Array.isArray(body?.messages)
       ? body.messages
@@ -9176,9 +9201,8 @@
             imageParts.length < 6
           ) {
             try {
-              await loadHarnessContext();
               const imageBlob =
-                await harnessState.fs.readFile(path);
+                await workspaceFs.readFile(path);
               const dataUrl =
                 await prepareVisionImage(imageBlob);
               imageParts.push({
@@ -9379,49 +9403,266 @@
     return "";
   };
 
-  const loadHarnessContext = async () => {
-    if (harnessState.contextPromise) return harnessState.contextPromise;
-    harnessState.contextPromise = (async () => {
-      const base = serverUrl();
-      const [
-        idbModule,
-        fsModule,
-        llmModule,
-        toolsModule,
-        generatorModule,
-      ] =
-        await Promise.all([
-          import(
-            window.__DS_STANDALONE_MODULES__?.idb ||
-              new URL("js/idb.js", base).href
-          ),
-          import(
-            window.__DS_STANDALONE_MODULES__?.fs ||
-              new URL("js/browser-fs.js", base).href
-          ),
-          import(
-            window.__DS_STANDALONE_MODULES__?.llm ||
-              new URL("js/llm.js", base).href
-          ),
-          import(
-            window.__DS_STANDALONE_MODULES__?.tools ||
-              new URL("js/tools.js", base).href
-          ),
-          import(
-            window.__DS_STANDALONE_MODULES__?.generators ||
-              new URL("js/browser-generators.js", base).href
-          ),
-        ]);
-      const storage = new idbModule.HarnessStorage();
-      await storage.open();
-      const workspaces = await storage.listWorkspaces();
-      const workspace =
-        workspaces.find(
-          (item) => item.id === idbModule.DEFAULT_WORKSPACE_ID
-        ) || workspaces[0];
-      if (!workspace) throw new Error("Harness 工作区未初始化");
-      const fs = new fsModule.BrowserWorkspaceFS(storage, workspace);
-      const tools = toolsModule.createBrowserTools({
+  const newDraftSessionId = () => `draft-${crypto.randomUUID()}`;
+
+  const readDraftSessionId = () => {
+    if (harnessState.draftSessionId) {
+      return harnessState.draftSessionId;
+    }
+    try {
+      const stored = String(
+        sessionStorage.getItem(DRAFT_SESSION_STORAGE_KEY) || ""
+      ).trim();
+      if (stored) {
+        harnessState.draftSessionId = stored;
+        return stored;
+      }
+    } catch {
+      // sessionStorage can be unavailable for restricted file origins.
+    }
+    harnessState.draftSessionId = newDraftSessionId();
+    try {
+      sessionStorage.setItem(
+        DRAFT_SESSION_STORAGE_KEY,
+        harnessState.draftSessionId
+      );
+    } catch {
+      // The in-memory draft id still isolates this page lifetime.
+    }
+    return harnessState.draftSessionId;
+  };
+
+  const rotateDraftSessionId = () => {
+    harnessState.draftSessionId = newDraftSessionId();
+    try {
+      sessionStorage.setItem(
+        DRAFT_SESSION_STORAGE_KEY,
+        harnessState.draftSessionId
+      );
+    } catch {
+      // The in-memory value is enough for the current page.
+    }
+  };
+
+  const sessionIdFromUrl = (value) => {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    const validRouteId = (candidate) => {
+      const id = String(candidate || "").trim();
+      return [
+        "status",
+        "new",
+        "welcome",
+        "sign_in",
+        "login",
+      ].includes(id.toLowerCase())
+        ? ""
+        : id;
+    };
+    try {
+      const url = new URL(raw, window.location.href);
+      const direct =
+        url.searchParams.get("chat_session_id") ||
+        url.searchParams.get("session_id") ||
+        url.searchParams.get("conversation_id");
+      if (direct) return validRouteId(direct);
+      const match = url.pathname.match(
+        /\/(?:s|session|sessions|conversation)\/([^/?#]+)(?:\/|$)/i
+      );
+      if (match) return validRouteId(decodeURIComponent(match[1]));
+      const chatMatch = url.pathname.match(
+        /\/chat\/([^/?#]+)\/?$/i
+      );
+      return chatMatch && chatMatch[1].toLowerCase() !== "s"
+        ? validRouteId(decodeURIComponent(chatMatch[1]))
+        : "";
+    } catch {
+      const match = raw.match(
+        /(?:chat_session_id|session_id|conversation_id)=([^&#]+)/i
+      );
+      return match ? validRouteId(decodeURIComponent(match[1])) : "";
+    }
+  };
+
+  const routeSessionId = () => {
+    const locationState =
+      window.__LOCAL_MOCK_HISTORY__?.location || {};
+    for (const value of [
+      locationState.search,
+      locationState.pathname,
+      locationState.hash,
+      window.location.search,
+      window.location.hash,
+    ]) {
+      const id = sessionIdFromUrl(value);
+      if (id) return id;
+    }
+    return "";
+  };
+
+  const currentRoutePathname = () => {
+    const raw = String(
+      window.__LOCAL_MOCK_PATHNAME__ || window.location.pathname || "/"
+    ).trim();
+    return raw.replace(/\/+$/, "") || "/";
+  };
+
+  const currentRouteSignature = () => {
+    const pathname = currentRoutePathname();
+    return `${pathname}${
+      window.__LOCAL_MOCK_HISTORY__?.location?.search || ""
+    }${window.__LOCAL_MOCK_HISTORY__?.location?.hash || ""}`;
+  };
+
+  const currentWorkspaceSessionKey = () => {
+    const pathname = currentRoutePathname();
+    const routeSignature = currentRouteSignature();
+    const routed = routeSessionId();
+    if (routed) {
+      harnessState.sessionId = routed;
+      harnessState.lastRouteSignature = routeSignature;
+      return routed;
+    }
+    if (
+      !pathname ||
+      pathname === "/" ||
+      /\/chat$/i.test(pathname) ||
+      /^https?:\/\/[^/]+\/?$/i.test(pathname)
+    ) {
+      if (
+        !harnessState.lastRouteSignature ||
+        harnessState.lastRouteSignature !== routeSignature
+      ) {
+        harnessState.sessionId = null;
+      }
+      harnessState.lastRouteSignature = routeSignature;
+      return harnessState.sessionId || readDraftSessionId();
+    }
+    harnessState.lastRouteSignature = routeSignature;
+    return harnessState.sessionId || readDraftSessionId();
+  };
+
+  const responseSessionId = (value) => {
+    if (!value || typeof value !== "object") return "";
+    const direct =
+      value.chat_session?.id ||
+      value.session?.id ||
+      value.chatSession?.id ||
+      value.data?.chat_session?.id;
+    if (direct) return String(direct);
+    const nested =
+      value.data?.biz_data?.chat_session?.id ||
+      value.data?.biz_data?.session?.id ||
+      value.result?.chat_session?.id;
+    return nested ? String(nested) : "";
+  };
+
+  const requestBodySessionId = (body) => {
+    if (body instanceof FormData) {
+      return String(
+        body.get("chat_session_id") ||
+          body.get("session_id") ||
+          body.get("conversation_id") ||
+          ""
+      ).trim();
+    }
+    if (typeof body !== "string") return "";
+    try {
+      const value = JSON.parse(body);
+      return String(
+        value?.chat_session_id ||
+          value?.session_id ||
+          value?.conversation_id ||
+          value?.metadata?.chat_session_id ||
+          ""
+      ).trim();
+    } catch {
+      return "";
+    }
+  };
+
+  const loadHarnessModules = async () => {
+    const base = serverUrl();
+    const [
+      idbModule,
+      fsModule,
+      llmModule,
+      toolsModule,
+      generatorModule,
+    ] = await Promise.all([
+      import(
+        window.__DS_STANDALONE_MODULES__?.idb ||
+          new URL("js/idb.js", base).href
+      ),
+      import(
+        window.__DS_STANDALONE_MODULES__?.fs ||
+          new URL("js/browser-fs.js", base).href
+      ),
+      import(
+        window.__DS_STANDALONE_MODULES__?.llm ||
+          new URL("js/llm.js", base).href
+      ),
+      import(
+        window.__DS_STANDALONE_MODULES__?.tools ||
+          new URL("js/tools.js", base).href
+      ),
+      import(
+        window.__DS_STANDALONE_MODULES__?.generators ||
+          new URL("js/browser-generators.js", base).href
+      ),
+    ]);
+    const storage = new idbModule.HarnessStorage();
+    await storage.open();
+    return {
+      base,
+      idbModule,
+      fsModule,
+      storage,
+      llmModule,
+      toolsModule,
+      generatorModule,
+    };
+  };
+
+  const loadHarnessContext = async (requestedSessionId = null) => {
+    const sessionKey =
+      String(requestedSessionId || "").trim() ||
+      currentWorkspaceSessionKey();
+    const modules = await (harnessState.contextPromise ||=
+      loadHarnessModules());
+    Object.assign(harnessState, {
+      idb: modules.idbModule,
+      storage: modules.storage,
+      LLMClient: modules.llmModule.LLMClient,
+      generators: modules.generatorModule,
+    });
+    window.browserHarnessGenerators = modules.generatorModule;
+    const targetWorkspaceId =
+      modules.idbModule.sessionWorkspaceId(sessionKey);
+    if (harnessState.workspace?.id === targetWorkspaceId) {
+      return harnessState;
+    }
+    if (harnessState.workspaceSwitchPromise) {
+      await harnessState.workspaceSwitchPromise;
+    }
+    if (harnessState.workspace?.id === targetWorkspaceId) {
+      return harnessState;
+    }
+    const switchPromise = (async () => {
+      const workspace = await modules.idbModule.ensureSessionWorkspace(
+        modules.storage,
+        sessionKey,
+        {
+          title: String(sessionKey).startsWith("draft-")
+            ? "新对话"
+            : `对话 ${sessionKey}`,
+        }
+      );
+      const fs = new modules.fsModule.BrowserWorkspaceFS(
+        modules.storage,
+        workspace
+      );
+      const tools = modules.toolsModule.createBrowserTools({
         fs,
         runtime: {
           emitWorkspaceChanged: () => {
@@ -9430,25 +9671,159 @@
         },
         config: {
           permissionMode: "workspace-write",
-          serverUrl: base,
+          serverUrl: modules.base,
         },
       });
       Object.assign(harnessState, {
-        storage,
         fs,
         workspace,
         tools,
-        LLMClient: llmModule.LLMClient,
-        generators: generatorModule,
+        workspaceSessionKey: sessionKey,
       });
-      window.browserHarnessGenerators = generatorModule;
       return harnessState;
     })();
-    return harnessState.contextPromise;
+    const trackedSwitch = switchPromise.finally(() => {
+      if (harnessState.workspaceSwitchPromise === trackedSwitch) {
+        harnessState.workspaceSwitchPromise = null;
+      }
+    });
+    harnessState.workspaceSwitchPromise = trackedSwitch;
+    await switchPromise;
+    return harnessState;
   };
 
-  const buildSystemPrompt = async (body) => {
-    const instructions = await harnessState.fs
+  const migrateWorkspaceFiles = async (sourceId, targetId) => {
+    const records = await harnessState.storage.listVirtualFiles(sourceId);
+    for (const record of records) {
+      if (await harnessState.storage.getVirtualFile(targetId, record.path)) {
+        continue;
+      }
+      await harnessState.storage.putVirtualFile(
+        targetId,
+        record.path,
+        record.blob,
+        {
+          mime: record.mime,
+          kind: record.kind,
+          createdAt: record.createdAt,
+        }
+      );
+    }
+  };
+
+  const promoteDraftWorkspace = async (sessionId) => {
+    const draftSessionId = readDraftSessionId();
+    const draftWorkspaceId =
+      harnessState.idb?.sessionWorkspaceId(draftSessionId) ||
+      `session-${draftSessionId}`;
+    await loadHarnessContext(sessionId);
+    const targetWorkspaceId = harnessState.workspace?.id;
+    if (!targetWorkspaceId || targetWorkspaceId === draftWorkspaceId) {
+      return;
+    }
+    try {
+      await migrateWorkspaceFiles(
+        draftWorkspaceId,
+        targetWorkspaceId
+      );
+    } catch (error) {
+      console.warn(
+        "[Harness] 新对话草稿文件迁移失败，保留原草稿工作区",
+        error
+      );
+      return;
+    }
+    try {
+      await harnessState.storage.clearVirtualWorkspace(draftWorkspaceId);
+      await harnessState.storage.deleteWorkspace(draftWorkspaceId);
+    } catch {
+      // A residual empty draft workspace is harmless.
+    }
+    rotateDraftSessionId();
+    await refreshWorkspaceFiles();
+  };
+
+  const setObservedSessionId = (value, { created = false } = {}) => {
+    const sessionId = String(value || "").trim();
+    if (!sessionId) return;
+    const changed = harnessState.sessionId !== sessionId;
+    harnessState.sessionId = sessionId;
+    harnessState.lastRouteSignature = currentRouteSignature();
+    if (changed) {
+      harnessState.activity = [];
+      harnessState.lastToolContext = null;
+    }
+    if (created) {
+      void promoteDraftWorkspace(sessionId).catch((error) => {
+        console.warn("[Harness] 切换新对话工作区失败", error);
+      });
+      return;
+    }
+    if (changed && harnessState.fs) {
+      void loadHarnessContext(sessionId)
+        .then(() => refreshWorkspaceFiles())
+        .catch((error) => {
+          console.warn("[Harness] 切换对话工作区失败", error);
+        });
+    }
+  };
+
+  const installSessionTracking = () => {
+    const prototype = window.XMLHttpRequest?.prototype;
+    if (
+      !prototype ||
+      prototype.__chatDemoHarnessSessionTracking
+    ) {
+      return;
+    }
+    const originalOpen = prototype.open;
+    const originalSend = prototype.send;
+    prototype.open = function harnessSessionAwareOpen(
+      method,
+      url,
+      ...rest
+    ) {
+      this.__chatDemoHarnessRequestUrl = String(url || "");
+      const sessionId = sessionIdFromUrl(url);
+      if (sessionId) setObservedSessionId(sessionId);
+      return originalOpen.call(this, method, url, ...rest);
+    };
+    prototype.send = function harnessSessionAwareSend(body) {
+      const url = String(
+        this.__chatDemoHarnessRequestUrl || ""
+      );
+      const sessionId =
+        sessionIdFromUrl(url) || requestBodySessionId(body);
+      if (sessionId) setObservedSessionId(sessionId);
+      if (/\/api\/v0\/chat_session\/create(?:\?|$)/.test(url)) {
+        this.addEventListener(
+          "load",
+          () => {
+            try {
+              const payload = JSON.parse(this.responseText || "{}");
+              const createdSessionId = responseSessionId(payload);
+              if (createdSessionId) {
+                setObservedSessionId(createdSessionId, {
+                  created: true,
+                });
+              }
+            } catch {
+              // A malformed create response remains the app's responsibility.
+            }
+          },
+          { once: true }
+        );
+      }
+      return originalSend.call(this, body);
+    };
+    prototype.__chatDemoHarnessSessionTracking = true;
+  };
+
+  const buildSystemPrompt = async (
+    body,
+    workspaceFs = harnessState.fs
+  ) => {
+    const instructions = await workspaceFs
       .readWorkspaceInstructions()
       .catch(() => "");
     return [
@@ -9618,15 +9993,28 @@
       },
     });
 
-    await loadHarnessContext();
+    const requestSessionId =
+      String(
+        body?.chat_session_id ||
+          body?.session_id ||
+          body?.conversation_id ||
+          body?.metadata?.chat_session_id ||
+          ""
+      ).trim() || currentWorkspaceSessionKey();
+    if (requestSessionId) {
+      setObservedSessionId(requestSessionId);
+    }
+    const runContext = await loadHarnessContext(requestSessionId);
+    const runFs = runContext.fs;
+    const runTools = runContext.tools;
     const apiKey = await resolveApiKey();
     if (!apiKey) {
       throw new Error("请先配置 API Key");
     }
 
-    const system = await buildSystemPrompt(body);
+    const system = await buildSystemPrompt(body, runFs);
     const messages = repairContinuationMessages(
-      await requestMessages(body)
+      await requestMessages(body, runFs)
     );
     const thinkingEnabled =
       body?.thinking?.type === "enabled" ||
@@ -9655,7 +10043,7 @@
       /(?:javascript|node(?:\.js)?|脚本|执行代码|运行代码|运行脚本|算法|单元测试|自动化测试|canvas|画布|worker)/i.test(
         currentUserPrompt
       );
-    const toolDefinitions = harnessState.tools.definitions.filter(
+    const toolDefinitions = runTools.definitions.filter(
       (definition) =>
         (definition.name !== "create_zip" || zipRequested) &&
         (definition.name !== "run_javascript" ||
@@ -9773,7 +10161,7 @@
       while (index < 1000) {
         const suffix = index === 1 ? "" : `-${index}`;
         const path = `${base}${suffix}.${extension}`;
-        if (!(await harnessState.fs.exists(path))) return path;
+        if (!(await runFs.exists(path))) return path;
         index += 1;
       }
       return `${base}-${Date.now()}.${extension}`;
@@ -9816,7 +10204,7 @@
           for (let index = 0; index < binary.length; index += 1) {
             bytes[index] = binary.charCodeAt(index);
           }
-          await harnessState.fs.writeFile(
+          await runFs.writeFile(
             path,
             new Blob([bytes], { type: artifact.type.mime }),
             { mime: artifact.type.mime, kind: "binary" }
@@ -10053,7 +10441,7 @@
         let isError = false;
         try {
           result = String(
-            (await harnessState.tools.run(call.name, call.input)) ?? ""
+            (await runTools.run(call.name, call.input)) ?? ""
           );
         } catch (error) {
           isError = true;
@@ -10609,7 +10997,8 @@
     if (!preview) return;
     try {
       await loadHarnessContext();
-      const text = await harnessState.fs.readText(path);
+      const workspaceFs = harnessState.fs;
+      const text = await workspaceFs.readText(path);
       const module = await loadToolUi();
       preview.innerHTML = "";
       const host = document.createElement("div");
@@ -10629,7 +11018,8 @@
 
   const downloadWorkspaceFile = async (path) => {
     await loadHarnessContext();
-    const blob = await harnessState.fs.readFile(path);
+    const workspaceFs = harnessState.fs;
+    const blob = await workspaceFs.readFile(path);
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -10656,7 +11046,8 @@
 
   const createImagePreview = async (path) => {
     await loadHarnessContext();
-    const blob = await harnessState.fs.readFile(path);
+    const workspaceFs = harnessState.fs;
+    const blob = await workspaceFs.readFile(path);
     if (!/^image\//i.test(String(blob.type || ""))) {
       throw new Error(`不是图片文件：${path}`);
     }
@@ -10684,6 +11075,7 @@
       throw new Error("没有收到待上传文件");
     }
     await loadHarnessContext();
+    const workspaceFs = harnessState.fs;
     const safeName =
       String(file.name || "upload.bin")
         .replace(/[\\/:*?"<>|]/g, "_")
@@ -10691,7 +11083,7 @@
         .trim() || "upload.bin";
     let index = 1;
     let path = `uploads/${safeName}`;
-    while (await harnessState.fs.exists(path)) {
+    while (await workspaceFs.exists(path)) {
       const dot = safeName.lastIndexOf(".");
       const base = dot > 0 ? safeName.slice(0, dot) : safeName;
       const extension = dot > 0 ? safeName.slice(dot) : "";
@@ -10699,7 +11091,7 @@
       index += 1;
     }
     const mime = file.type || "application/octet-stream";
-    await harnessState.fs.writeFile(path, file, {
+    await workspaceFs.writeFile(path, file, {
       mime,
       kind: /^text\//i.test(mime) ? "text" : "binary",
     });
@@ -10723,9 +11115,12 @@
     if (!harnessState.drawerOpen && !harnessState.activity.length) return;
     try {
       await loadHarnessContext();
-      const entries = await harnessState.fs.list("", {
+      const workspaceFs = harnessState.fs;
+      const workspaceId = harnessState.workspace?.id;
+      const entries = await workspaceFs.list("", {
         recursive: true,
       });
+      if (harnessState.workspace?.id !== workspaceId) return;
       const filesRegion = document.querySelector(
         `#${WORKSPACE_DRAWER_ID} [data-region="files"]`
       );
@@ -11172,7 +11567,8 @@
     if (!path) return;
     void (async () => {
       await loadHarnessContext();
-      const blob = await harnessState.fs.readFile(path);
+      const workspaceFs = harnessState.fs;
+      const blob = await workspaceFs.readFile(path);
       if (!isTextEntry({ path, mime: blob.type })) {
         await downloadWorkspaceFile(path);
         return;
@@ -11201,6 +11597,7 @@
   window.chatDemoHarnessCreateImagePreview = createImagePreview;
   window.chatDemoHarnessReleaseImagePreview = releaseImagePreview;
   window.__CHAT_DEMO_HARNESS_STORE_UPLOAD__ = storeHarnessUpload;
+  installSessionTracking();
 
   const wrapApiKeySetter = () => {
     const original = window.chatDemoSetApiKey;

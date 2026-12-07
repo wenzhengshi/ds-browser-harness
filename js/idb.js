@@ -2,6 +2,41 @@ const DB_NAME = "dsh-browser-harness";
 const DB_VERSION = 2;
 
 export const DEFAULT_WORKSPACE_ID = "default-workspace";
+export const SESSION_WORKSPACE_PREFIX = "session-";
+
+export const sessionWorkspaceId = (sessionId) => {
+  const id = String(sessionId || "").trim();
+  if (!id) throw new Error("会话 ID 不能为空");
+  return `${SESSION_WORKSPACE_PREFIX}${id}`;
+};
+
+export const ensureSessionWorkspace = async (
+  storage,
+  sessionId,
+  { title = "新对话" } = {}
+) => {
+  const id = sessionWorkspaceId(sessionId);
+  const existing = await storage.getWorkspace(id);
+  if (existing) {
+    const sessionIds = Array.isArray(existing.sessionIds)
+      ? existing.sessionIds
+      : [];
+    if (sessionIds.includes(String(sessionId))) return existing;
+    return storage.saveWorkspace({
+      ...existing,
+      sessionIds: [String(sessionId), ...sessionIds],
+    });
+  }
+  return storage.saveWorkspace({
+    id,
+    name: title || "对话工作区",
+    kind: "indexeddb",
+    path: `/browser/${id}`,
+    sessionIds: [String(sessionId)],
+    createdAt: now(),
+    updatedAt: now(),
+  });
+};
 
 const requestAsPromise = (request) =>
   new Promise((resolve, reject) => {

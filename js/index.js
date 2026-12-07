@@ -1,4 +1,10 @@
-export { HarnessStorage, DEFAULT_WORKSPACE_ID } from "./idb.js";
+export {
+  HarnessStorage,
+  DEFAULT_WORKSPACE_ID,
+  SESSION_WORKSPACE_PREFIX,
+  ensureSessionWorkspace,
+  sessionWorkspaceId,
+} from "./idb.js";
 export {
   BrowserWorkspaceFS,
   formatBytes,

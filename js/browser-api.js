@@ -1,4 +1,8 @@
-import { HarnessStorage, DEFAULT_WORKSPACE_ID } from "./idb.js";
+import {
+  HarnessStorage,
+  DEFAULT_WORKSPACE_ID,
+  ensureSessionWorkspace,
+} from "./idb.js";
 import { BrowserHarnessRuntime } from "./runtime.js";
 import {
   DEEPSEEK_SETTINGS_SCHEMA,
@@ -316,11 +320,28 @@ export class BrowserHarnessIntegration {
     await this.storage.setSetting(SETTINGS_STORAGE_KEY, this.settings);
     const storedSessions = await this.storage.listSessions();
     for (const session of storedSessions) {
+      let changed = false;
       const normalized = normalizeModelId(session.model);
-      if (normalized === session.model) continue;
-      session.model = normalized;
-      session.updatedAt = Date.now();
-      await this.storage.saveSession(session);
+      if (normalized !== session.model) {
+        session.model = normalized;
+        changed = true;
+      }
+      if (
+        !session.workspaceId ||
+        session.workspaceId === DEFAULT_WORKSPACE_ID
+      ) {
+        const workspace = await ensureSessionWorkspace(
+          this.storage,
+          session.id,
+          { title: session.title }
+        );
+        session.workspaceId = workspace.id;
+        changed = true;
+      }
+      if (changed) {
+        session.updatedAt = Date.now();
+        await this.storage.saveSession(session);
+      }
     }
     this.runtime = new BrowserHarnessRuntime(this.storage, {
       apiFormat: this.settings.apiFormat || "openai",
@@ -1325,22 +1346,19 @@ export class BrowserHarnessIntegration {
       create: async (payload) => {
         try {
           await this.ready();
+          const sessionId = payload?.sessionId || uuid();
           let requestedWorkspace = payload?.workspaceId
             ? await this.storage.getWorkspace(payload.workspaceId)
             : undefined;
           if (!requestedWorkspace) {
-            const workspaces = await this.storage.listWorkspaces();
-            requestedWorkspace =
-              workspaces.find((workspace) => workspace.id === DEFAULT_WORKSPACE_ID) ||
-              workspaces[0];
-          }
-          if (!requestedWorkspace) {
-            requestedWorkspace = await this.ensureWorkspaceRecord(
-              DEFAULT_WORKSPACE_ID
+            requestedWorkspace = await ensureSessionWorkspace(
+              this.storage,
+              sessionId,
+              { title: "新对话" }
             );
           }
           const session = await this.runtime.createSession({
-            id: payload?.sessionId || uuid(),
+            id: sessionId,
             title: "新对话",
             workspaceId: requestedWorkspace.id,
           });
