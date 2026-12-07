@@ -3,7 +3,9 @@
 Built-in generators:
 
 - `canvas-video`: Worker OffscreenCanvas + main-thread MediaRecorder
-- `worker-binary`: isolated Worker returning arbitrary bytes
+- `worker-binary`: isolated Worker returning arbitrary bytes for any extension
+
+`worker-binary` provides `HarnessArtifact.utf8/json/concat/zip/image/dataUrl`. ZIP-based formats such as DOCX, XLSX, PPTX, ODT, ODS, ODP and EPUB can therefore be assembled directly in the browser.
 
 Register a generator:
 

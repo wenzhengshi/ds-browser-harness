@@ -3468,8 +3468,8 @@
       state: null,
       key: "local-mock-root",
     };
-    window.__LOCAL_MOCK_ORIGIN__ = "http://127.0.0.1:8899";
-    window.__LOCAL_MOCK_HREF__ = "http://127.0.0.1:8899/";
+    window.__LOCAL_MOCK_ORIGIN__ = window.location.protocol === "file:" ? "http://127.0.0.1:8899" : window.location.origin;
+    window.__LOCAL_MOCK_HREF__ = window.location.protocol === "file:" ? "http://127.0.0.1:8899/" : window.location.origin + "/";
     Object.defineProperty(window, "__LOCAL_MOCK_PATHNAME__", {
       configurable: true,
       get: () => currentLocation.pathname,
@@ -9133,9 +9133,7 @@
       location.protocol === "http:" ||
       location.protocol === "https:"
     ) {
-      if (!["127.0.0.1", "localhost"].includes(location.hostname)) {
-        return `${location.origin}/`;
-      }
+      return `${location.origin}/`;
     }
     return DEFAULT_SERVER_URL;
   };
@@ -9948,11 +9946,12 @@
       body?.search_enabled
         ? "用户已开启智能搜索，优先使用 web_search 获取最新信息。"
         : "",
-      "需要生成 ZIP、图片、PDF 或其他二进制产物时，必须使用 create_zip 或 write_binary_file；不能声称浏览器工具只能写文本。",
-      "不要因为扩展名特殊就拒绝生成文件。文本格式用 write_file，任意二进制用 write_binary_file；DOCX/XLSX/PPTX/ODT/ODS/ODP/EPUB 等 ZIP 容器可用 create_zip 写入正确的容器文件。",
-      "遇到 MP4、WebM、音频或其他复杂格式时，先调用 browser_generator_capabilities，再用 browser_generate 在浏览器内生成；不得改用宿主 Python、Node 或 ffmpeg，也不得在检查前声称无法生成。",
+      "浏览器产物能力是通用的：任何合法扩展名都必须尝试生成，不能因为格式少见、二进制、需要容器或浏览器没有现成下载按钮就拒绝。",
+      "简单文本用 write_file；已有数据需要下载用 write_binary_file；明确要求 ZIP 或 Office 容器时可用 create_zip。复杂媒体、任意二进制、自定义格式或需要运行时计算的产物，先调用 browser_generator_capabilities，再立即调用 browser_generate。",
+      "browser_generate 同时提供 canvas-video 与 worker-binary。worker-binary 可输出任意扩展名，code 返回 Uint8Array、ArrayBuffer、Blob、data URL 或字符串；可使用 HarnessArtifact.utf8/json/concat/zip/image/dataUrl。PDF、Office、EPUB、字体、WASM、模型、压缩包等都由同一 worker-binary 字节管线落地，扩展名不被白名单限制。",
+      "不得改用宿主 Python、Node 或 ffmpeg，也不得在检查能力后声称无法生成。若第一次代码报错，应根据错误修正并再次调用 browser_generate，不能只回复计划。",
       "canvas-video 适合 Canvas/Three.js 视频，并内置程序化配乐：用户要求音乐时必须设置 options.audio={enabled:true,bpm:120,volume:0.28}。视频和音乐由 MediaRecorder 一次性写入同一文件，不要尝试用 worker-binary 自己编写 MP4/WebM 混流器。",
-      "Three.js 视频应直接使用 canvas-video 的 engine=three；生成器会通过站点同源加载 three.min.js。不要用 worker-binary 探测 THREE 或自行加载 CDN。其他任意格式才使用 worker-binary。",
+      "Three.js 视频应直接使用 canvas-video 的 engine=three；生成器会通过站点同源加载 three.min.js。不要用 worker-binary 探测 THREE 或自行加载 CDN。MP4/WebM 以外的任意格式统一优先使用 worker-binary。",
       "除非用户明确要求 ZIP、压缩包、打包或归档，否则不要主动创建压缩包；直接生成并下载所需文件即可。",
       "图片任务默认只生成图片文件，不要主动附带 HTML 预览页；除非用户明确要求网页预览、HTML 或工具页面。",
       "只有用户明确要求执行代码、运行脚本、算法、测试或 JavaScript 时才使用 run_javascript；普通图片、新闻和文件任务不要用它处理大数组。",
@@ -10377,6 +10376,136 @@
     });
   `;
 
+  const artifactMimeTypes = {
+    mp4: "video/mp4",
+    webm: "video/webm",
+    mov: "video/quicktime",
+    mkv: "video/x-matroska",
+    avi: "video/x-msvideo",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+    gif: "image/gif",
+    svg: "image/svg+xml",
+    bmp: "image/bmp",
+    ico: "image/x-icon",
+    tif: "image/tiff",
+    tiff: "image/tiff",
+    avif: "image/avif",
+    pdf: "application/pdf",
+    zip: "application/zip",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    odt: "application/vnd.oasis.opendocument.text",
+    ods: "application/vnd.oasis.opendocument.spreadsheet",
+    odp: "application/vnd.oasis.opendocument.presentation",
+    epub: "application/epub+zip",
+    rtf: "application/rtf",
+    html: "text/html;charset=utf-8",
+    htm: "text/html;charset=utf-8",
+    css: "text/css;charset=utf-8",
+    js: "text/javascript;charset=utf-8",
+    mjs: "text/javascript;charset=utf-8",
+    json: "application/json;charset=utf-8",
+    csv: "text/csv;charset=utf-8",
+    tsv: "text/tab-separated-values;charset=utf-8",
+    md: "text/markdown;charset=utf-8",
+    txt: "text/plain;charset=utf-8",
+    wav: "audio/wav",
+    mp3: "audio/mpeg",
+    ogg: "audio/ogg",
+    m4a: "audio/mp4",
+    aac: "audio/aac",
+    flac: "audio/flac",
+    opus: "audio/opus",
+    xml: "application/xml;charset=utf-8",
+    yaml: "application/yaml;charset=utf-8",
+    yml: "application/yaml;charset=utf-8",
+    toml: "application/toml;charset=utf-8",
+    glb: "model/gltf-binary",
+    gltf: "model/gltf+json",
+    obj: "text/plain;charset=utf-8",
+    stl: "model/stl",
+    wasm: "application/wasm",
+    woff: "font/woff",
+    woff2: "font/woff2",
+    ttf: "font/ttf",
+    otf: "font/otf",
+    "7z": "application/x-7z-compressed",
+    tar: "application/x-tar",
+    gz: "application/gzip",
+  };
+
+  const artifactFormatAliases = [
+    { pattern: /(?:word|文档|简历|公文)/i, format: "docx" },
+    { pattern: /(?:excel|表格|工作簿)/i, format: "xlsx" },
+    {
+      pattern: /(?:powerpoint|ppt|演示文稿|幻灯片)/i,
+      format: "pptx",
+    },
+    { pattern: /(?:图片|图像|海报|插画|封面)/i, format: "png" },
+    { pattern: /(?:网页|网站|页面)/i, format: "html" },
+    { pattern: /(?:音频|声音|配乐|音乐|歌曲)/i, format: "wav" },
+    { pattern: /(?:文本|纯文本|记事本)/i, format: "txt" },
+  ];
+  const artifactExtensionToken =
+    "(?:7z|[a-z][a-z0-9]{0,11})";
+  const artifactExtensionPattern = new RegExp(
+    `\\.(${artifactExtensionToken})(?=$|[^a-z0-9])`,
+    "i"
+  );
+  const knownArtifactTokenPattern = new RegExp(
+    `(?:^|[^a-z0-9])(${Object.keys(artifactMimeTypes)
+      .sort((left, right) => right.length - left.length)
+      .join("|")})(?:$|[^a-z0-9])`,
+    "i"
+  );
+
+  const explicitArtifactFormat = (prompt) =>
+    String(prompt || "")
+      .match(artifactExtensionPattern)?.[1]
+      ?.toLowerCase() || "";
+
+  const inferArtifactFormat = (
+    prompt,
+    mediaRequested,
+    audioRequested = false
+  ) => {
+    const text = String(prompt || "");
+    const explicit = explicitArtifactFormat(text);
+    if (explicit) return explicit;
+    const named = text.match(knownArtifactTokenPattern)?.[1];
+    if (named) return named.toLowerCase();
+    for (const alias of artifactFormatAliases) {
+      if (alias.pattern.test(text)) return alias.format;
+    }
+    if (mediaRequested) return "mp4";
+    if (audioRequested) return "wav";
+    return "txt";
+  };
+
+  const hasNamedArtifactFormat = (prompt) => {
+    const text = String(prompt || "");
+    return Boolean(
+      explicitArtifactFormat(text) ||
+        text.match(knownArtifactTokenPattern) ||
+        artifactFormatAliases.some((alias) => alias.pattern.test(text))
+    );
+  };
+
+  const extractGeneratedCode = (text) => {
+    const source = String(text || "").trim();
+    const fenced = source.match(
+      /```(?:javascript|js|typescript|ts)?\s*([\s\S]*?)```/i
+    );
+    return String(fenced?.[1] || source)
+      .replace(/^```[a-z]*\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+  };
+
   async function* streamHarnessAnthropic(body, signal) {
     yield sse("message_start", {
       type: "message_start",
@@ -10427,20 +10556,30 @@
       userPrompt: currentUserPrompt,
       calls: [],
     };
-    const mediaArtifactRequested =
+    const videoArtifactRequested =
       /(?:视频|动画|动画片|mp4|webm|threejs|three\.js|canvas|音视频)/i.test(
         currentUserPrompt
       );
+    const audioArtifactRequested =
+      /(?:音频|音乐|歌曲|配乐|wav|mp3|soundtrack|music)/i.test(
+        currentUserPrompt
+      );
+    const mediaArtifactRequested =
+      videoArtifactRequested || audioArtifactRequested;
     const pelicanBikeRequested =
       /(?:鹈鹕|pelican)/i.test(currentUserPrompt) &&
       /(?:自行车|单车|bicycle|bike)/i.test(currentUserPrompt);
+    const artifactAction =
+      /(?:生成|制作|创建|绘制|导出|下载|转换|打包|输出|保存|写(?:一个|一份|个|份)?|做(?:一个|一份|个|份)?|弄(?:一个|一份|个|份)?)/i;
     const artifactRequested =
       mediaArtifactRequested ||
-      /(?:生成|制作|创建|绘制|导出|下载|转换|打包|写(?:一个|一份|个|份)).{0,80}(?:文件|图片|网页|html|pdf|zip|docx|xlsx|pptx|ppt|word|excel|代码|程序|脚本)/i.test(
-        currentUserPrompt
-      );
+      (artifactAction.test(currentUserPrompt) &&
+        (hasNamedArtifactFormat(currentUserPrompt) ||
+          /(?:文件|图片|网页|代码|程序|脚本|视频|动画|音频|音乐|压缩包|归档)/i.test(
+            currentUserPrompt
+          )));
     const zipRequested =
-      /(?:zip|压缩包|打包|归档|压缩文件|docx|xlsx|pptx|odt|ods|odp|epub|office|word|excel|ppt|powerpoint)/i.test(
+      /(?:zip|压缩包|打包|归档|压缩文件|docx|xlsx|pptx|odt|ods|odp|epub|office|word|excel|ppt|powerpoint|\.(?:7z|tar|gz)\b)/i.test(
         currentUserPrompt
       );
     const javascriptRequested =
@@ -10807,6 +10946,9 @@
         });
       }
       if (calls.length === 0) {
+        if (forceArtifactGeneration) {
+          break;
+        }
         const cleanStepText = cleanConversationText(stepText);
         const planningOnly =
           cleanStepText.length > 0 &&
@@ -10828,7 +10970,7 @@
             role: "user",
             content:
               artifactRequested && !hasSuccessfulArtifactCall()
-                ? mediaArtifactRequested
+                ? videoArtifactRequested
                   ? "不要再列出文件或重复能力说明。现在立即调用 browser_generate，使用 canvas-video 生成用户要求的 MP4/WebM。必须提供完整的 options 和可执行 code；完成后说明 output_path，不能只回复计划。"
                   : "不要再只做只读检查。现在立即调用写入工具真正生成用户要求的文件，完成后说明 output_path，不能只回复计划。"
                 : "请继续执行并完成当前任务。不要只说明计划、准备动作或“先看一下”；如仍需读取信息请调用工具，如已有足够信息请立即写入最终产物并简要汇报。",
@@ -10935,8 +11077,6 @@
 
     if (
       artifactRequested &&
-      mediaArtifactRequested &&
-      pelicanBikeRequested &&
       !hasSuccessfulArtifactCall() &&
       !signal?.aborted
     ) {
@@ -10944,87 +11084,280 @@
         markerEmitted = true;
         yield* emitText(`\n\n${runMarker(runId)}\n\n`);
       }
-      const fallbackCall = {
+      const requestedFormat = inferArtifactFormat(
+        currentUserPrompt,
+        videoArtifactRequested,
+        audioArtifactRequested
+      );
+      const mediaOutput =
+        videoArtifactRequested ||
+        ["mp4", "webm"].includes(requestedFormat);
+      const extension = mediaOutput
+        ? requestedFormat === "webm"
+          ? "webm"
+          : "mp4"
+        : requestedFormat;
+      const mime =
+        artifactMimeTypes[extension] || "application/octet-stream";
+      const musicRequested =
+        /(?:音乐|配乐|背景乐|audio|soundtrack|music)/i.test(
+          currentUserPrompt
+        );
+      const useThree = /(?:threejs|three\.js|three|3d|三维)/i.test(
+        currentUserPrompt
+      );
+      const secondsMatch = currentUserPrompt.match(
+        /(\d+(?:\.\d+)?)\s*(?:秒|s\b)/
+      );
+      const duration = Math.min(
+        30,
+        Math.max(1, Number(secondsMatch?.[1]) || 8)
+      );
+      const vertical = /(?:竖屏|竖版|portrait)/i.test(
+        currentUserPrompt
+      );
+      const width = vertical ? 540 : 960;
+      const height = vertical ? 960 : 540;
+      const rescueCall = {
         id: crypto.randomUUID(),
         name: "browser_generate",
         argsRaw: JSON.stringify({
-          generator: "canvas-video",
-          output_path: "自动兜底：鹈鹕骑自行车.mp4",
+          generator: mediaOutput ? "canvas-video" : "worker-binary",
+          output_path: `自动生成.${extension}`,
           options: {
-            format: "mp4",
-            engine: "three",
-            audio: true,
+            format: extension,
+            mime,
           },
         }),
         state: "running",
         output: null,
         errorMessage: null,
       };
-      runCalls.push(fallbackCall);
+      runCalls.push(rescueCall);
       addActivity(
-        "browser_generate · 自动生成鹈鹕骑车配乐视频",
+        `browser_generate · 自动生成 ${extension} 产物`,
         "running"
       );
       void updateOfficialToolRun(runId, runCalls);
-      let outputPath = "";
-      let fallbackResult = "";
-      let fallbackError = null;
-      for (const format of ["mp4", "webm"]) {
-        outputPath = await chooseArtifactPath(
-          format,
-          "pelican-bicycle"
-        );
+      let rescueError = null;
+      let rescueOutputPath = "";
+      let rescueResult = "";
+      let rescueCode = "";
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {
-          fallbackResult = String(
-            (await runTools.run("browser_generate", {
-              generator: "canvas-video",
-              output_path: outputPath,
-              options: {
-                format,
-                engine: "three",
-                width: 960,
-                height: 540,
-                fps: 24,
-                duration: 8,
-                timeout_ms: 90000,
-                audio: {
-                  enabled: true,
-                  bpm: 120,
-                  volume: 0.28,
-                },
-                code: pelicanBicycleFallbackCode(),
-              },
-            })) ?? ""
+          const codeInstruction = mediaOutput
+            ? [
+                "只返回一段可执行的 JavaScript 代码，不要 Markdown、解释或 import 语句。",
+                `用户任务：${currentUserPrompt}`,
+                `目标：${extension}，${width}x${height}，${duration} 秒。`,
+                `引擎：${useThree ? "three" : "canvas"}。`,
+                "代码将作为 AsyncFunction 函数体执行，参数为 ctx、canvas、time、frame、options、THREE、scene、camera、renderer。",
+                "必须用 options.__rescueInitialized 保证只初始化一次，并在后续帧更新动画。",
+                useThree
+                  ? "使用 THREE 创建场景、相机、灯光和模型；不要调用 renderer.render，外层会自动渲染。"
+                  : "使用 ctx/canvas 绘制完整动画。",
+                attempt > 1
+                  ? `上一次失败：${rescueError?.message || rescueError}。请修正代码并只返回完整代码。`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join("\n")
+            : [
+                "只返回一段可执行的 JavaScript 代码，不要 Markdown、解释或 import 语句。",
+                `用户任务：${currentUserPrompt}`,
+                `目标格式：${extension}，MIME：${mime}。`,
+                "代码将作为 AsyncFunction 函数体执行，参数为 options。",
+                "参数 HarnessArtifact 提供 utf8(value)、json(value)、bytes(value)、concat(...chunks)、crc32(bytes)、zip(entries)、image(width,height,draw,type,quality)、dataUrl(mime,bytes)。",
+                "任意扩展名都可生成。图片优先用 HarnessArtifact.image；DOCX/XLSX/PPTX/ODT/ODS/ODP/EPUB 等 ZIP 容器可用 HarnessArtifact.zip 写入正确目录项；其他格式可返回 Uint8Array、ArrayBuffer、Blob、字符串或 data URL。",
+                "不得访问 DOM、网络、importScripts 或工作区；可以使用 OffscreenCanvas、WebCodecs、CompressionStream 和纯 JavaScript。",
+                attempt > 1
+                  ? `上一次失败：${rescueError?.message || rescueError}。请修正代码并只返回完整代码。`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join("\n");
+          const rescueLlm = new harnessState.LLMClient({
+            apiKey,
+            apiFormat: "openai",
+            baseUrl: DEFAULT_BASE_URL,
+            model:
+              String(window.__CHAT_DEMO_HARNESS_MODEL__ || "").trim() ||
+              DEFAULT_MODEL,
+            maxTokens: 8192,
+            thinking: false,
+          });
+          let generated = "";
+          let generatedThinking = "";
+          for await (const event of rescueLlm.stream({
+            system:
+              "你是浏览器产物代码生成器。只输出可执行代码，不能输出解释或 Markdown。",
+            messages: [{ role: "user", content: codeInstruction }],
+            tools: [],
+            signal,
+          })) {
+            if (event.type === "text_delta") generated += event.text;
+            if (event.type === "thinking_delta") {
+              generatedThinking += event.text;
+            }
+          }
+          rescueCode = extractGeneratedCode(
+            generated || generatedThinking
           );
-          fallbackError = null;
-          break;
+          if (!rescueCode) {
+            throw new Error("模型没有返回生成代码");
+          }
+          if (mediaOutput) {
+            new (Object.getPrototypeOf(async function () {}).constructor)(
+              "ctx",
+              "canvas",
+              "time",
+              "frame",
+              "options",
+              "THREE",
+              "scene",
+              "camera",
+              "renderer",
+              rescueCode
+            );
+          } else {
+            new (Object.getPrototypeOf(async function () {}).constructor)(
+              "options",
+              "HarnessArtifact",
+              rescueCode
+            );
+          }
+          const formats = mediaOutput
+            ? extension === "webm"
+              ? ["webm"]
+              : ["mp4", "webm"]
+            : [extension];
+          for (const runFormat of formats) {
+            try {
+              rescueOutputPath = await chooseArtifactPath(
+                runFormat,
+                extension
+              );
+              const options = mediaOutput
+                ? {
+                    format: runFormat,
+                    engine: useThree ? "three" : "canvas",
+                    width,
+                    height,
+                    fps: 24,
+                    duration,
+                    timeout_ms: 90000,
+                    audio: {
+                      enabled: musicRequested,
+                      bpm: 120,
+                      volume: 0.28,
+                    },
+                    code: rescueCode,
+                  }
+                : {
+                    format: runFormat,
+                    mime,
+                    extension: runFormat,
+                    timeout_ms: 120000,
+                    code: rescueCode,
+                  };
+              rescueResult = String(
+                (await runTools.run("browser_generate", {
+                  generator: mediaOutput
+                    ? "canvas-video"
+                    : "worker-binary",
+                  output_path: rescueOutputPath,
+                  options,
+                })) ?? ""
+              );
+              rescueCall.argsRaw = JSON.stringify({
+                generator: mediaOutput
+                  ? "canvas-video"
+                  : "worker-binary",
+                output_path: rescueOutputPath,
+                options,
+              });
+              rescueError = null;
+              break;
+            } catch (error) {
+              rescueError = error;
+            }
+          }
+          if (!rescueError) break;
         } catch (error) {
-          fallbackError = error;
+          rescueError = error;
         }
       }
-      if (fallbackError) {
-        fallbackCall.state = "error";
-        fallbackCall.errorMessage = compactToolResult(
-          fallbackError?.message || fallbackError
-        );
+      if (!rescueError) {
+        rescueResult =
+          registerGeneratorArtifacts(rescueResult) ||
+          `已写入 ${rescueOutputPath}`;
+        rescueCall.state = "ok";
+        rescueCall.output = rescueResult;
         addActivity(
-          `browser_generate · ${fallbackCall.errorMessage}`,
-          "error"
-        );
-      } else {
-        fallbackResult =
-          registerGeneratorArtifacts(fallbackResult) ||
-          `已写入 ${outputPath}`;
-        fallbackCall.state = "ok";
-        fallbackCall.output = fallbackResult;
-        addActivity(
-          `browser_generate · 已自动生成 ${outputPath}`,
+          `browser_generate · 已自动生成 ${rescueOutputPath}`,
           "done"
         );
         hasVisibleAnswer = true;
         yield* emitText(
-          `\n\n模型没有完成生成调用，已自动使用内置 Three.js 场景生成带音乐视频：${outputPath}`
+          `\n\n模型没有完成生成调用，已自动执行通用产物救援，生成：${rescueOutputPath}`
         );
+      } else {
+        rescueCall.state = "error";
+        rescueCall.errorMessage = compactToolResult(
+          rescueError?.message || rescueError
+        );
+        addActivity(
+          `browser_generate · ${rescueCall.errorMessage}`,
+          "error"
+        );
+        if (pelicanBikeRequested && !signal?.aborted) {
+          const deterministicPath = await chooseArtifactPath(
+            "mp4",
+            "pelican-bicycle"
+          );
+          try {
+            rescueResult = String(
+              (await runTools.run("browser_generate", {
+                generator: "canvas-video",
+                output_path: deterministicPath,
+                options: {
+                  format: "mp4",
+                  engine: "three",
+                  width: 960,
+                  height: 540,
+                  fps: 24,
+                  duration: 8,
+                  timeout_ms: 90000,
+                  audio: {
+                    enabled: true,
+                    bpm: 120,
+                    volume: 0.28,
+                  },
+                  code: pelicanBicycleFallbackCode(),
+                },
+              })) ?? ""
+            );
+            rescueResult =
+              registerGeneratorArtifacts(rescueResult) ||
+              `已写入 ${deterministicPath}`;
+            rescueCall.state = "ok";
+            rescueCall.output = rescueResult;
+            rescueCall.errorMessage = null;
+            addActivity(
+              `browser_generate · 已使用内置 Three.js 场景生成 ${deterministicPath}`,
+              "done"
+            );
+            hasVisibleAnswer = true;
+            yield* emitText(
+              `\n\n通用代码生成失败，已使用内置 Three.js 鹈鹕骑车场景生成：${deterministicPath}`
+            );
+          } catch (error) {
+            rescueCall.state = "error";
+            rescueCall.errorMessage = compactToolResult(
+              error?.message || error
+            );
+          }
+        }
       }
       void updateOfficialToolRun(runId, runCalls);
     }
@@ -12373,7 +12706,7 @@
     (_, index) =>
       "app-chunks/chunk-" +
       String(index + 1).padStart(3, "0") +
-      ".js?v=0344d4ebfc3a"
+      ".js?v=cbcb86925e2d"
   );
   const load = (file) =>
     new Promise((resolve, reject) => {

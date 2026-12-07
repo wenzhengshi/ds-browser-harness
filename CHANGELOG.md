@@ -12,6 +12,8 @@
 - Image vision input
 - Browser-side MediaRecorder/WebCodecs generator registry
 - Canvas and Three.js MP4/WebM generation
-- Generic isolated Worker binary generator
+- Generic isolated Worker generator for arbitrary extensions and bytes
+- `HarnessArtifact` ZIP/image/text helpers for DOCX, XLSX, PPTX, EPUB and other containers
+- Automatic artifact rescue with code validation and retry when the model only inspects capabilities
 - Official DSH tool cards, ReadBlock and MessageImage integration
 - Rebranded UI with upstream logos removed

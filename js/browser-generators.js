@@ -658,6 +658,191 @@ const recordCanvasVideo = async (options = {}) => {
   return blob;
 };
 
+const artifactRuntimeWorkerSource = String.raw`
+  const HarnessArtifact = (() => {
+    const encoder = new TextEncoder();
+    const toBytes = (value) => {
+      if (value instanceof Uint8Array) return value;
+      if (value instanceof ArrayBuffer) return new Uint8Array(value);
+      if (ArrayBuffer.isView(value)) {
+        return new Uint8Array(
+          value.buffer,
+          value.byteOffset,
+          value.byteLength
+        );
+      }
+      return encoder.encode(
+        typeof value === "string" ? value : JSON.stringify(value)
+      );
+    };
+    const concat = (...values) => {
+      const chunks = [];
+      const append = (value) => {
+        if (Array.isArray(value)) {
+          value.forEach(append);
+          return;
+        }
+        chunks.push(value);
+      };
+      values.forEach(append);
+      const bytes = chunks.map(toBytes);
+      const total = bytes.reduce(
+        (sum, chunk) => sum + chunk.byteLength,
+        0
+      );
+      const output = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of bytes) {
+        output.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return output;
+    };
+    const crcTable = new Uint32Array(256);
+    for (let index = 0; index < 256; index += 1) {
+      let value = index;
+      for (let bit = 0; bit < 8; bit += 1) {
+        value =
+          value & 1
+            ? 0xedb88320 ^ (value >>> 1)
+            : value >>> 1;
+      }
+      crcTable[index] = value >>> 0;
+    }
+    const crc32 = (value) => {
+      let result = 0xffffffff;
+      for (const byte of toBytes(value)) {
+        result =
+          crcTable[(result ^ byte) & 0xff] ^ (result >>> 8);
+      }
+      return (result ^ 0xffffffff) >>> 0;
+    };
+    const zip = (entries) => {
+      const input = Array.isArray(entries)
+        ? entries
+        : Object.entries(entries || {}).map(([path, data]) => ({
+            path,
+            data,
+          }));
+      if (!input.length) {
+        throw new Error("HarnessArtifact.zip 至少需要一个文件");
+      }
+      const now = new Date();
+      const dosTime =
+        (now.getHours() << 11) |
+        (now.getMinutes() << 5) |
+        Math.floor(now.getSeconds() / 2);
+      const dosDate =
+        ((Math.max(1980, now.getFullYear()) - 1980) << 9) |
+        ((now.getMonth() + 1) << 5) |
+        now.getDate();
+      const localChunks = [];
+      const centralChunks = [];
+      let localOffset = 0;
+      for (const entry of input) {
+        const name = encoder.encode(
+          String(entry.path || "file")
+            .replaceAll("\\", "/")
+            .replace(/^\/+/, "")
+        );
+        const data = toBytes(entry.data);
+        const checksum = crc32(data);
+        const localHeader = new Uint8Array(30 + name.length);
+        const localView = new DataView(localHeader.buffer);
+        localView.setUint32(0, 0x04034b50, true);
+        localView.setUint16(4, 20, true);
+        localView.setUint16(6, 0x0800, true);
+        localView.setUint16(8, 0, true);
+        localView.setUint16(10, dosTime, true);
+        localView.setUint16(12, dosDate, true);
+        localView.setUint32(14, checksum, true);
+        localView.setUint32(18, data.length, true);
+        localView.setUint32(22, data.length, true);
+        localView.setUint16(26, name.length, true);
+        localView.setUint16(28, 0, true);
+        localHeader.set(name, 30);
+        localChunks.push(localHeader, data);
+
+        const centralHeader = new Uint8Array(46 + name.length);
+        const centralView = new DataView(centralHeader.buffer);
+        centralView.setUint32(0, 0x02014b50, true);
+        centralView.setUint16(4, 20, true);
+        centralView.setUint16(6, 20, true);
+        centralView.setUint16(8, 0x0800, true);
+        centralView.setUint16(10, 0, true);
+        centralView.setUint16(12, dosTime, true);
+        centralView.setUint16(14, dosDate, true);
+        centralView.setUint32(16, checksum, true);
+        centralView.setUint32(20, data.length, true);
+        centralView.setUint32(24, data.length, true);
+        centralView.setUint16(28, name.length, true);
+        centralView.setUint16(30, 0, true);
+        centralView.setUint16(32, 0, true);
+        centralView.setUint16(34, 0, true);
+        centralView.setUint16(36, 0, true);
+        centralView.setUint32(38, 0, true);
+        centralView.setUint32(42, localOffset, true);
+        centralHeader.set(name, 46);
+        centralChunks.push(centralHeader);
+        localOffset += localHeader.length + data.length;
+      }
+      const centralDirectory = concat(centralChunks);
+      const end = new Uint8Array(22);
+      const endView = new DataView(end.buffer);
+      endView.setUint32(0, 0x06054b50, true);
+      endView.setUint16(4, 0, true);
+      endView.setUint16(6, 0, true);
+      endView.setUint16(8, input.length, true);
+      endView.setUint16(10, input.length, true);
+      endView.setUint32(12, centralDirectory.length, true);
+      endView.setUint32(16, localOffset, true);
+      endView.setUint16(20, 0, true);
+      return concat(localChunks, centralDirectory, end);
+    };
+    const image = async (
+      width,
+      height,
+      draw,
+      type = "image/png",
+      quality = 0.92
+    ) => {
+      const surface = new OffscreenCanvas(
+        Math.max(1, Math.round(width)),
+        Math.max(1, Math.round(height))
+      );
+      const context = surface.getContext("2d", { alpha: false });
+      if (!context || typeof draw !== "function") {
+        throw new Error("HarnessArtifact.image 需要有效尺寸和 draw 函数");
+      }
+      await draw(context, surface);
+      const blob = await surface.convertToBlob({ type, quality });
+      return new Uint8Array(await blob.arrayBuffer());
+    };
+    const dataUrl = (mime, value) => {
+      const bytes = toBytes(value);
+      let binary = "";
+      const step = 0x8000;
+      for (let offset = 0; offset < bytes.length; offset += step) {
+        binary += String.fromCharCode(
+          ...bytes.subarray(offset, offset + step)
+        );
+      }
+      return "data:" + mime + ";base64," + btoa(binary);
+    };
+    return Object.freeze({
+      utf8: (value) => encoder.encode(String(value ?? "")),
+      json: (value, pretty = true) =>
+        encoder.encode(JSON.stringify(value, null, pretty ? 2 : 0)),
+      bytes: toBytes,
+      concat,
+      crc32,
+      zip,
+      image,
+      dataUrl,
+    });
+  })();
+`;
+
 const generateBinaryInWorker = async (options = {}) => {
   const code = String(options.code || "").trim();
   if (!code) {
@@ -671,10 +856,18 @@ const generateBinaryInWorker = async (options = {}) => {
   );
   const workerSource = `
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    ${artifactRuntimeWorkerSource}
     self.onmessage = async (event) => {
       try {
-        const generate = new AsyncFunction("options", event.data.code);
-        let value = await generate(event.data.options);
+        const generate = new AsyncFunction(
+          "options",
+          "HarnessArtifact",
+          event.data.code
+        );
+        let value = await generate(
+          event.data.options,
+          HarnessArtifact
+        );
         if (typeof value === "string" && /^data:/i.test(value)) {
           const response = await fetch(value);
           value = await response.arrayBuffer();
@@ -760,8 +953,8 @@ const generators = new Map([
     "worker-binary",
     {
       description:
-        "在隔离 Worker 中执行浏览器端生成代码。code 可返回 ArrayBuffer、Uint8Array、Blob、data URL 或字符串；适合使用 WebAssembly、WebCodecs 或纯 JavaScript 生成任意二进制格式。",
-      formats: ["任意二进制"],
+        "在隔离 Worker 中执行浏览器端生成代码。code 可返回 ArrayBuffer、Uint8Array、Blob、data URL 或字符串；适合使用 WebAssembly、WebCodecs 或纯 JavaScript 生成任意扩展名的二进制格式。内建 HarnessArtifact.utf8/json/concat/zip/image/dataUrl。",
+      formats: ["任意扩展名", "任意二进制"],
       engines: ["worker"],
       run: generateBinaryInWorker,
     },

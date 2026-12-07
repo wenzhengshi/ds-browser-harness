@@ -483,7 +483,7 @@ export const createBrowserTools = ({ fs, runtime, config }) => {
     {
       name: "browser_generator_capabilities",
       description:
-        "列出浏览器内可用的文件生成器及 MediaRecorder/WebCodecs 能力。生成复杂格式前先调用；全部能力在浏览器页面中运行。",
+        "列出浏览器内可用的文件生成器及 MediaRecorder/WebCodecs 能力。canvas-video 输出 MP4/WebM，worker-binary 可输出任意扩展名和任意二进制内容。生成复杂格式前先调用；全部能力在浏览器页面中运行。",
       input_schema: {
         type: "object",
         properties: {},
@@ -493,16 +493,27 @@ export const createBrowserTools = ({ fs, runtime, config }) => {
     {
       name: "browser_generate",
       description:
-        "运行浏览器内生成器并把 Blob 写入工作区。当前支持 canvas-video：code 在隔离 Worker 的 OffscreenCanvas 中逐帧运行，主线程用 MediaRecorder 直接生成 MP4/WebM；audio.enabled=true 时会在主线程合成程序化配乐并写入同一视频。不调用宿主 Python、Node 或 ffmpeg。",
+        "运行浏览器内生成器并把 Blob 写入工作区。canvas-video 用 OffscreenCanvas、Three.js 和 MediaRecorder 生成 MP4/WebM，audio.enabled=true 时合成配乐；worker-binary 在隔离 Worker 中执行 code，可返回任意 Uint8Array、ArrayBuffer、Blob、data URL 或字符串，用于图片、音频、PDF、Office、ZIP、字体及其他任意扩展名。worker-binary 中可使用 HarnessArtifact.utf8/json/concat/zip/image/dataUrl 辅助函数。不调用宿主 Python、Node 或 ffmpeg。",
       input_schema: {
         type: "object",
         properties: {
-          generator: { type: "string" },
-          output_path: { type: "string" },
+          generator: {
+            type: "string",
+            enum: ["canvas-video", "worker-binary"],
+          },
+          output_path: {
+            type: "string",
+            description:
+              "包含目标扩展名的工作区路径，例如 report.pdf、sheet.xlsx、scene.blend。",
+          },
           options: {
             type: "object",
             properties: {
-              format: { type: "string" },
+              format: {
+                type: "string",
+                description:
+                  "目标扩展名，不限于内置列表；例如 png、pdf、docx、xlsx、epub、wasm。",
+              },
               engine: { type: "string" },
               width: { type: "integer" },
               height: { type: "integer" },
@@ -531,6 +542,7 @@ export const createBrowserTools = ({ fs, runtime, config }) => {
               mime: { type: "string" },
               timeout_ms: { type: "integer" },
             },
+            required: ["code"],
           },
         },
         required: ["generator", "output_path", "options"],

@@ -61,7 +61,9 @@ standalone.html
 - 浏览器内图片识别
 - 天气、新闻和公开网页搜索代理
 - 浏览器内 Canvas/Three.js 动画生成 MP4/WebM
-- 隔离 Worker 生成任意 ArrayBuffer/Blob
+- 隔离 Worker 生成任意扩展名和任意字节，支持 PDF、Office、EPUB、图片、音频、字体、WASM 与自定义格式
+- `HarnessArtifact.utf8/json/concat/zip/image/dataUrl` 辅助模型直接在浏览器内构造二进制产物
+- 模型只检查能力却没有生成时，自动请求可执行代码、校验、执行、重试并写入工作区
 - DSH 官方工具卡、文件预览和图片灯箱组件
 
 ## 启动
