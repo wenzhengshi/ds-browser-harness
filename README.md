@@ -10,8 +10,11 @@ DS Browser Harness 是一个运行在浏览器中的 AI Agent 工作台。它使
 
 本项目是独立二次开发项目，不是任何模型提供商或上游项目的官方发行版。
 
-直接参考或复用的主要上游项目：
+本项目直接二开或复用的主要上游项目：
 
+- [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo)，MIT License，参考版本 `0.1.4`。
+  - 直接二开来源：本项目聊天前端、侧栏、设置、消息流、附件上传/粘贴/拖拽、语音输入/朗读、Markdown/代码高亮/KaTeX/Mermaid、历史导入导出等 UI 与交互基础来自该项目
+  - 在此基础上完成重新品牌化、登录页移除、API Key 直连、Harness Runtime 与浏览器工具融合
 - [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，MIT License。参考版本为 `0.1.0-rc.5`。
   - 复用 `@deepseek-ai/dsh-client-ui-tool` 的工具卡
   - 复用 `@deepseek-ai/dsh-client-ui-primitives` 的按钮、ReadBlock 等基础组件
@@ -30,7 +33,7 @@ DS Browser Harness 的主要二开内容：
 - API Key 直连和本地搜索代理
 - chat-demo 界面的本地适配与重新品牌化
 
-其他依赖和完整许可证清单见 `THIRD_PARTY_NOTICES.md`。上游版权声明保留在 `UPSTREAM_LICENSE`，MIT 许可要求不得删除。
+其他依赖和完整许可证清单见 `THIRD_PARTY_NOTICES.md`。上游版权声明分别保留在 `UPSTREAM_CHAT_DEMO_LICENSE` 和 `UPSTREAM_LICENSE`，MIT 许可要求不得删除。
 
 ## 单文件版本
 
@@ -49,6 +52,7 @@ standalone.html
 ## 功能
 
 - 浏览器聊天界面与会话持久化
+- 每个对话独立的 IndexedDB 文件工作区，附件与生成文件不会跨对话混入
 - IndexedDB 虚拟文件工作区
 - 挂载 Chromium/Edge 本地文件夹
 - 文本文件、二进制文件、ZIP 和任意字节写入
@@ -125,7 +129,7 @@ window.browserHarnessGenerators.registerBrowserGenerator(
 
 ## 许可证与商标
 
-项目代码采用 MIT License。上游 MIT 版权声明和第三方依赖声明分别保存在 `UPSTREAM_LICENSE`、`THIRD_PARTY_NOTICES.md`。
+项目代码采用 MIT License。上游 MIT 版权声明和第三方依赖声明分别保存在 `UPSTREAM_CHAT_DEMO_LICENSE`、`UPSTREAM_LICENSE`、`THIRD_PARTY_NOTICES.md`。
 
 本项目与任何模型提供商均无官方关联。发布版 UI 已移除官方 Logo 和产品名称；技术 API 域名、模型标识及许可证中的第三方名称仅用于兼容和合规。
 
