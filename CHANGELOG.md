@@ -15,5 +15,7 @@
 - Generic isolated Worker generator for arbitrary extensions and bytes
 - `HarnessArtifact` ZIP/image/text helpers for DOCX, XLSX, PPTX, EPUB and other containers
 - Automatic artifact rescue with code validation and retry when the model only inspects capabilities
+- Runtime-aware system prompt exposes actual browser APIs and lets the model choose its generation method
+- MediaRecorder `canvas-video` is a fallback, not a mandatory video path
 - Official DSH tool cards, ReadBlock and MessageImage integration
 - Rebranded UI with upstream logos removed

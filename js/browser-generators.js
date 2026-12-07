@@ -980,6 +980,33 @@ export const registerBrowserGenerator = (name, generator) => {
 };
 
 export const getBrowserGeneratorCapabilities = () => ({
+  runtime: {
+    execution: ["browser-main", "isolated-worker"],
+    origin:
+      typeof location !== "undefined" ? location.origin : "",
+    hostShell: false,
+    hostPython: false,
+    hostNode: false,
+    hostFfmpeg: false,
+    webWorkers: typeof Worker === "function",
+    offscreenCanvas: typeof OffscreenCanvas === "function",
+    webAssembly: typeof WebAssembly === "object",
+    compressionStream: typeof CompressionStream === "function",
+    indexedDB: typeof indexedDB === "object",
+    sharedArrayBuffer: typeof SharedArrayBuffer === "function",
+    crossOriginIsolated:
+      typeof crossOriginIsolated === "boolean"
+        ? crossOriginIsolated
+        : false,
+    hardwareConcurrency:
+      typeof navigator !== "undefined"
+        ? Number(navigator.hardwareConcurrency) || 0
+        : 0,
+    deviceMemory:
+      typeof navigator !== "undefined"
+        ? Number(navigator.deviceMemory) || 0
+        : 0,
+  },
   generators: [...generators.entries()].map(([name, generator]) => ({
     name,
     description: generator.description,

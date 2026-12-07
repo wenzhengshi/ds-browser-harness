@@ -64,6 +64,8 @@ standalone.html
 - 隔离 Worker 生成任意扩展名和任意字节，支持 PDF、Office、EPUB、图片、音频、字体、WASM 与自定义格式
 - `HarnessArtifact.utf8/json/concat/zip/image/dataUrl` 辅助模型直接在浏览器内构造二进制产物
 - 模型只检查能力却没有生成时，自动请求可执行代码、校验、执行、重试并写入工作区
+- 系统提示词动态注入浏览器 API、编码器、Worker、WASM、设备和网络边界，由模型自主选择视频或其他产物的生成方法
+- `canvas-video` 是稳定的 MediaRecorder 兜底，不是视频生成的唯一允许方案
 - DSH 官方工具卡、文件预览和图片灯箱组件
 
 ## 启动

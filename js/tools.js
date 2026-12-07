@@ -797,6 +797,11 @@ export const createBrowserTools = ({ fs, runtime, config }) => {
         const capabilities = getBrowserGeneratorCapabilities();
         return truncate(
           [
+            "运行环境：浏览器主线程 + 隔离 Worker；没有宿主机 Shell、Python、Node、ffmpeg。",
+            `页面源：${capabilities.runtime.origin || "未知"}`,
+            `浏览器 API：Web Worker=${capabilities.runtime.webWorkers ? "可用" : "不可用"}，OffscreenCanvas=${capabilities.runtime.offscreenCanvas ? "可用" : "不可用"}，WebAssembly=${capabilities.runtime.webAssembly ? "可用" : "不可用"}，CompressionStream=${capabilities.runtime.compressionStream ? "可用" : "不可用"}，IndexedDB=${capabilities.runtime.indexedDB ? "可用" : "不可用"}`,
+            `设备信息：CPU 逻辑线程=${capabilities.runtime.hardwareConcurrency || "未知"}，deviceMemory=${capabilities.runtime.deviceMemory || "未知"}`,
+            "",
             "浏览器内生成器：",
             ...capabilities.generators.map(
               (generator) =>
@@ -805,7 +810,11 @@ export const createBrowserTools = ({ fs, runtime, config }) => {
             "",
             `MediaRecorder MP4：${capabilities.mediaRecorder.mp4 || "不支持"}`,
             `MediaRecorder WebM：${capabilities.mediaRecorder.webm || "不支持"}`,
+            `带音频 MP4：${capabilities.mediaRecorder.mp4WithAudio || "不支持"}`,
+            `带音频 WebM：${capabilities.mediaRecorder.webmWithAudio || "不支持"}`,
             `WebCodecs VideoEncoder：${capabilities.webCodecs.videoEncoder ? "可用" : "不可用"}`,
+            `WebCodecs AudioEncoder：${capabilities.webCodecs.audioEncoder ? "可用" : "不可用"}`,
+            "方法选择：由模型根据任务和以上实机能力选择 canvas-video、worker-binary、WebCodecs、WebAssembly 或其他浏览器方案；canvas-video 只是稳定的 MediaRecorder 兜底，不是唯一方式。",
           ].join("\n")
         );
       }
