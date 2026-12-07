@@ -10965,6 +10965,56 @@
           top: 0;
           width: 100vw;
         }
+        ._58b31c9 {
+          min-width: 0 !important;
+          gap: 8px !important;
+          align-items: center !important;
+          overflow: visible !important;
+        }
+        ._58b31c9 .ds-toggle-button {
+          box-sizing: border-box !important;
+          flex: 0 0 42px !important;
+          width: 42px !important;
+          min-width: 42px !important;
+          max-width: 42px !important;
+          height: 42px !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          justify-content: center !important;
+        }
+        ._58b31c9 .ds-toggle-button > span {
+          display: none !important;
+        }
+        ._58b31c9 .ds-toggle-button__icon {
+          display: flex !important;
+          width: 22px !important;
+          height: 22px !important;
+          align-items: center !important;
+          justify-content: center !important;
+          margin: 0 !important;
+        }
+        textarea.d96f2d2a {
+          scrollbar-width: none !important;
+        }
+        textarea.d96f2d2a::-webkit-scrollbar {
+          display: none !important;
+        }
+      }
+      @media (max-width: 360px) {
+        ._58b31c9 {
+          gap: 4px !important;
+        }
+        ._58b31c9 .ds-toggle-button {
+          flex-basis: 34px !important;
+          width: 34px !important;
+          min-width: 34px !important;
+          max-width: 34px !important;
+          height: 34px !important;
+        }
+        ._58b31c9 .ds-toggle-button__icon {
+          width: 20px !important;
+          height: 20px !important;
+        }
       }
     `;
     document.head.appendChild(style);
@@ -11300,6 +11350,8 @@
     chip.setAttribute("role", "button");
     chip.setAttribute("tabindex", "0");
     chip.setAttribute("aria-pressed", "true");
+    chip.setAttribute("aria-label", label);
+    chip.setAttribute("title", label);
     const span = [...chip.querySelectorAll("span")].find(
       (element) =>
         element.textContent?.trim() === "智能搜索" ||
@@ -11321,13 +11373,20 @@
 
   const installChips = () => {
     const container = [...document.querySelectorAll("._58b31c9")].find(
-      (element) => element.innerText.includes("智能搜索")
+      (element) => element.textContent.includes("智能搜索")
     );
     if (!container) return false;
     const template = [...container.querySelectorAll(".ds-toggle-button")].find(
-      (element) => element.innerText.trim() === "智能搜索"
+      (element) => element.textContent.trim() === "智能搜索"
     );
     if (!template) return false;
+    for (const chip of container.querySelectorAll(".ds-toggle-button")) {
+      const label = String(chip.textContent || "").trim();
+      if (label && !chip.getAttribute("aria-label")) {
+        chip.setAttribute("aria-label", label);
+        chip.setAttribute("title", label);
+      }
+    }
 
     let harnessChip = document.getElementById(HARNESS_TOGGLE_ID);
     if (!harnessChip) {
@@ -11561,6 +11620,19 @@
     return true;
   };
 
+  const removeOfficialAppDownload = () => {
+    for (const element of document.querySelectorAll(
+      '[role="button"], button, a'
+    )) {
+      const text = String(element.innerText || "")
+        .replace(/\s+/g, "")
+        .trim();
+      if (text !== "下载应用") continue;
+      const target = element.closest(".ad8d4bfc") || element;
+      target.remove();
+    }
+  };
+
   const install = () => {
     if (document.title !== "DS Browser Harness") {
       document.title = "DS Browser Harness";
@@ -11570,11 +11642,33 @@
     document
       .querySelector("[data-official-api-key-popup]")
       ?.remove();
+    removeOfficialAppDownload();
     installChips();
+    syncMobileInput();
     installApiDemoBrand();
     installSidebarSettings();
     simplifySettingsDialog();
     ensureDrawer();
+  };
+
+  const syncMobileInput = () => {
+    const mobile = window.matchMedia("(max-width: 720px)").matches;
+    for (const textarea of document.querySelectorAll(
+      "textarea.d96f2d2a"
+    )) {
+      if (!textarea.dataset.harnessOriginalPlaceholder) {
+        textarea.dataset.harnessOriginalPlaceholder =
+          textarea.getAttribute("placeholder") || "";
+      }
+      const original =
+        textarea.dataset.harnessOriginalPlaceholder || "";
+      textarea.setAttribute(
+        "placeholder",
+        mobile && original.includes("DS Browser Harness")
+          ? "给 Harness 发送消息"
+          : original
+      );
+    }
   };
 
   const syncContinueControlState = () => {
