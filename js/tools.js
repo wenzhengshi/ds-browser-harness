@@ -493,7 +493,7 @@ export const createBrowserTools = ({ fs, runtime, config }) => {
     {
       name: "browser_generate",
       description:
-        "运行浏览器内生成器并把 Blob 写入工作区。当前支持 canvas-video：code 在隔离 Worker 的 OffscreenCanvas 中逐帧运行，主线程用 MediaRecorder 直接生成 MP4/WebM，不调用宿主 Python、Node 或 ffmpeg。",
+        "运行浏览器内生成器并把 Blob 写入工作区。当前支持 canvas-video：code 在隔离 Worker 的 OffscreenCanvas 中逐帧运行，主线程用 MediaRecorder 直接生成 MP4/WebM；audio.enabled=true 时会在主线程合成程序化配乐并写入同一视频。不调用宿主 Python、Node 或 ffmpeg。",
       input_schema: {
         type: "object",
         properties: {
@@ -509,6 +509,25 @@ export const createBrowserTools = ({ fs, runtime, config }) => {
               fps: { type: "integer" },
               duration: { type: "number" },
               code: { type: "string" },
+              audio: {
+                type: "object",
+                description:
+                  "视频配乐设置。用户要求音乐时必须传 enabled=true。",
+                properties: {
+                  enabled: { type: "boolean" },
+                  style: { type: "string" },
+                  bpm: {
+                    type: "number",
+                    minimum: 60,
+                    maximum: 180,
+                  },
+                  volume: {
+                    type: "number",
+                    minimum: 0.05,
+                    maximum: 0.8,
+                  },
+                },
+              },
               mime: { type: "string" },
               timeout_ms: { type: "integer" },
             },

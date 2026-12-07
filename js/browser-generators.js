@@ -4,19 +4,31 @@ const clampNumber = (value, minimum, maximum, fallback) => {
   return Math.min(maximum, Math.max(minimum, number));
 };
 
-const supportedVideoMime = (format) => {
+const supportedVideoMime = (format, withAudio = false) => {
   const candidates =
     format === "mp4"
-      ? [
-          "video/mp4;codecs=avc1.42E01E",
-          "video/mp4;codecs=avc1.42001E",
-          "video/mp4",
-        ]
-      : [
-          "video/webm;codecs=vp9",
-          "video/webm;codecs=vp8",
-          "video/webm",
-        ];
+      ? withAudio
+        ? [
+            "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+            "video/mp4;codecs=avc1.42001E,mp4a.40.2",
+            "video/mp4",
+          ]
+        : [
+            "video/mp4;codecs=avc1.42E01E",
+            "video/mp4;codecs=avc1.42001E",
+            "video/mp4",
+          ]
+      : withAudio
+        ? [
+            "video/webm;codecs=vp9,opus",
+            "video/webm;codecs=vp8,opus",
+            "video/webm",
+          ]
+        : [
+            "video/webm;codecs=vp9",
+            "video/webm;codecs=vp8",
+            "video/webm",
+          ];
   return (
     candidates.find(
       (mimeType) =>
@@ -198,9 +210,203 @@ const recordCanvasVideoIframeLegacy = async (options = {}) => {
   });
 };
 
+const createProceduralMusic = async (audio, duration) => {
+  const settings =
+    audio === true
+      ? { enabled: true }
+      : audio && typeof audio === "object"
+        ? audio
+        : null;
+  if (!settings || settings.enabled === false) return null;
+  const AudioContextClass =
+    window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    throw new Error("当前浏览器不支持 Web Audio，无法给视频配音乐");
+  }
+  const context = new AudioContextClass({ sampleRate: 48000 });
+  if (context.state === "suspended") {
+    await context.resume().catch(() => {});
+  }
+  if (context.state !== "running") {
+    await context.close().catch(() => {});
+    throw new Error("浏览器阻止了音频启动，请再次点击生成");
+  }
+  const destination = context.createMediaStreamDestination();
+  const master = context.createGain();
+  master.connect(destination);
+  const bpm = clampNumber(settings.bpm, 60, 180, 120);
+  const beat = 60 / bpm;
+  const start = context.currentTime + 0.08;
+  const end = start + duration;
+  const volume = clampNumber(settings.volume, 0.05, 0.8, 0.28);
+  master.gain.setValueAtTime(volume, start);
+  master.gain.setValueAtTime(volume, Math.max(start, end - 1));
+  master.gain.linearRampToValueAtTime(0.0001, end);
+
+  const tone = ({
+    frequency,
+    when,
+    length,
+    type = "sine",
+    gain = 0.08,
+    endFrequency = 0,
+  }) => {
+    if (when >= end || length <= 0) return;
+    const oscillator = context.createOscillator();
+    const envelope = context.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, when);
+    if (endFrequency > 0) {
+      oscillator.frequency.exponentialRampToValueAtTime(
+        endFrequency,
+        when + Math.min(length, 0.16)
+      );
+    }
+    envelope.gain.setValueAtTime(0.0001, when);
+    envelope.gain.exponentialRampToValueAtTime(
+      Math.max(0.0002, gain),
+      when + 0.012
+    );
+    envelope.gain.exponentialRampToValueAtTime(
+      0.0001,
+      when + length
+    );
+    oscillator.connect(envelope);
+    envelope.connect(master);
+    oscillator.start(when);
+    oscillator.stop(when + length + 0.02);
+  };
+
+  const noise = ({
+    when,
+    length,
+    gain = 0.03,
+    highpass = 5000,
+  }) => {
+    if (when >= end) return;
+    const sampleCount = Math.max(
+      1,
+      Math.ceil(context.sampleRate * length)
+    );
+    const buffer = context.createBuffer(
+      1,
+      sampleCount,
+      context.sampleRate
+    );
+    const data = buffer.getChannelData(0);
+    for (let index = 0; index < data.length; index += 1) {
+      data[index] = Math.random() * 2 - 1;
+    }
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const envelope = context.createGain();
+    source.buffer = buffer;
+    filter.type = "highpass";
+    filter.frequency.value = highpass;
+    envelope.gain.setValueAtTime(gain, when);
+    envelope.gain.exponentialRampToValueAtTime(
+      0.0001,
+      when + length
+    );
+    source.connect(filter);
+    filter.connect(envelope);
+    envelope.connect(master);
+    source.start(when);
+    source.stop(when + length);
+  };
+
+  const chords = [
+    [261.63, 329.63, 392.0],
+    [196.0, 246.94, 392.0],
+    [220.0, 261.63, 329.63],
+    [174.61, 220.0, 261.63],
+  ];
+  const melody = [
+    523.25, 659.25, 783.99, 659.25,
+    587.33, 493.88, 587.33, 659.25,
+    523.25, 659.25, 880.0, 783.99,
+    698.46, 587.33, 523.25, 493.88,
+  ];
+  const barLength = beat * 4;
+  const barCount = Math.ceil(duration / barLength);
+  for (let bar = 0; bar < barCount; bar += 1) {
+    const barStart = start + bar * barLength;
+    const chord = chords[bar % chords.length];
+    chord.forEach((frequency, index) => {
+      tone({
+        frequency,
+        when: barStart + 0.015 * index,
+        length: Math.min(barLength * 0.92, end - barStart),
+        type: "triangle",
+        gain: 0.035,
+      });
+    });
+    tone({
+      frequency: chord[0] / 2,
+      when: barStart,
+      length: Math.min(beat * 1.8, end - barStart),
+      type: "sine",
+      gain: 0.07,
+    });
+    tone({
+      frequency: chord[0] / 2,
+      when: barStart + beat * 2,
+      length: Math.min(beat * 1.8, end - barStart - beat * 2),
+      type: "sine",
+      gain: 0.06,
+    });
+    for (let step = 0; step < 8; step += 1) {
+      const when = barStart + step * (beat / 2);
+      tone({
+        frequency: melody[(bar * 8 + step) % melody.length],
+        when,
+        length: beat * 0.42,
+        type: step % 2 === 0 ? "triangle" : "sine",
+        gain: 0.052,
+      });
+      noise({
+        when,
+        length: 0.035,
+        gain: step % 2 === 0 ? 0.018 : 0.011,
+        highpass: 7000,
+      });
+    }
+    for (let step = 0; step < 4; step += 1) {
+      if (step === 0 || step === 2) {
+        tone({
+          frequency: 130,
+          when: barStart + step * beat,
+          length: 0.16,
+          type: "sine",
+          gain: 0.16,
+          endFrequency: 45,
+        });
+      } else {
+        noise({
+          when: barStart + step * beat,
+          length: 0.1,
+          gain: 0.045,
+          highpass: 1200,
+        });
+      }
+    }
+  }
+
+  return {
+    context,
+    destination,
+    stop: () => context.close().catch(() => {}),
+  };
+};
+
 const recordCanvasVideo = async (options = {}) => {
   const format = options.format === "webm" ? "webm" : "mp4";
-  const mimeType = supportedVideoMime(format);
+  const audioRequested =
+    options.audio === true ||
+    (options.audio &&
+      typeof options.audio === "object" &&
+      options.audio.enabled !== false);
+  const mimeType = supportedVideoMime(format, audioRequested);
   if (!mimeType) {
     throw new Error(
       `当前浏览器不支持 ${format.toUpperCase()} MediaRecorder 编码`
@@ -222,9 +428,14 @@ const recordCanvasVideo = async (options = {}) => {
   }
   const engine =
     options.engine === "three" ? "three" : "canvas";
-  const serverBase = String(
-    window.__CHAT_DEMO_HARNESS_SERVER_URL__ ||
-      "http://127.0.0.1:8899/"
+  const configuredServerBase = String(
+    window.__CHAT_DEMO_HARNESS_SERVER_URL__ || ""
+  ).trim();
+  const serverBase = (
+    configuredServerBase ||
+    (["http:", "https:"].includes(window.location.protocol)
+      ? `${window.location.origin}/`
+      : "http://127.0.0.1:8899/")
   ).replace(/\/+$/, "/");
   const threeUrl =
     window.__DS_STANDALONE_THREE_URL__ ||
@@ -237,7 +448,18 @@ const recordCanvasVideo = async (options = {}) => {
     "position:fixed;left:0;top:0;pointer-events:none;opacity:0.001;z-index:-1;";
   document.body.appendChild(canvas);
   const context = canvas.getContext("2d", { alpha: false });
-  const stream = canvas.captureStream(fps);
+  const canvasStream = canvas.captureStream(fps);
+  let music;
+  try {
+    music = await createProceduralMusic(options.audio, duration);
+  } catch (error) {
+    canvas.remove();
+    throw error;
+  }
+  const stream = new MediaStream([
+    ...canvasStream.getVideoTracks(),
+    ...(music?.destination.stream.getAudioTracks() || []),
+  ]);
   const track = stream.getVideoTracks()[0];
   const recorder = new MediaRecorder(stream, {
     mimeType,
@@ -245,6 +467,7 @@ const recordCanvasVideo = async (options = {}) => {
       500000,
       Math.round(width * height * fps * 0.12)
     ),
+    audioBitsPerSecond: 128000,
   });
   const chunks = [];
   recorder.ondataavailable = (event) => {
@@ -363,6 +586,7 @@ const recordCanvasVideo = async (options = {}) => {
     worker.terminate();
     URL.revokeObjectURL(workerUrl);
     stream.getTracks().forEach((item) => item.stop());
+    void music?.stop();
     canvas.remove();
   };
   const blob = await new Promise((resolve, reject) => {
@@ -526,7 +750,7 @@ const generators = new Map([
     "canvas-video",
     {
       description:
-        "在隔离 Worker 的 OffscreenCanvas 中绘制动画，把帧传回主线程，通过 MediaRecorder 输出 MP4 或 WebM。code 可使用 ctx、canvas、time、frame、options；engine=three 时额外提供 THREE、scene、camera、renderer。",
+        "在隔离 Worker 的 OffscreenCanvas 中绘制动画，把帧传回主线程，通过 MediaRecorder 输出 MP4 或 WebM。code 可使用 ctx、canvas、time、frame、options；engine=three 时额外提供 THREE、scene、camera、renderer。options.audio.enabled=true 时自动合成程序化配乐并合并到同一视频。",
       formats: ["mp4", "webm"],
       engines: ["canvas", "three"],
       run: recordCanvasVideo,
@@ -572,6 +796,14 @@ export const getBrowserGeneratorCapabilities = () => ({
   mediaRecorder: {
     mp4: supportedVideoMime("mp4"),
     webm: supportedVideoMime("webm"),
+    mp4WithAudio: supportedVideoMime("mp4", true),
+    webmWithAudio: supportedVideoMime("webm", true),
+  },
+  proceduralMusic: {
+    webAudio:
+      typeof window.AudioContext === "function" ||
+      typeof window.webkitAudioContext === "function",
+    option: "audio.enabled=true",
   },
   webCodecs: {
     videoEncoder: typeof VideoEncoder === "function",
