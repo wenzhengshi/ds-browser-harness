@@ -11894,7 +11894,7 @@
     new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.async = false;
-      script.src = new URL(file, window.location.href).href;
+      script.src = new URL(file, document.baseURI).href;
       script.onload = resolve;
       script.onerror = () => reject(new Error("应用脚本加载失败：" + file));
       document.body.appendChild(script);
