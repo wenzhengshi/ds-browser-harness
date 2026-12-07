@@ -1,0 +1,14 @@
+{
+  "name": "ds-browser-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "scripts": {
+    "start": "node server.mjs 8899",
+    "check": "node --check server.mjs && node --check js/tools.js && node --check js/browser-generators.js"
+  },
+  "license": "MIT"
+}

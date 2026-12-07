@@ -1,0 +1,588 @@
+const clampNumber = (value, minimum, maximum, fallback) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(maximum, Math.max(minimum, number));
+};
+
+const supportedVideoMime = (format) => {
+  const candidates =
+    format === "mp4"
+      ? [
+          "video/mp4;codecs=avc1.42E01E",
+          "video/mp4;codecs=avc1.42001E",
+          "video/mp4",
+        ]
+      : [
+          "video/webm;codecs=vp9",
+          "video/webm;codecs=vp8",
+          "video/webm",
+        ];
+  return (
+    candidates.find(
+      (mimeType) =>
+        typeof MediaRecorder !== "undefined" &&
+        MediaRecorder.isTypeSupported(mimeType)
+    ) || ""
+  );
+};
+
+const recordCanvasVideoIframeLegacy = async (options = {}) => {
+  const format = options.format === "webm" ? "webm" : "mp4";
+  const mimeType = supportedVideoMime(format);
+  if (!mimeType) {
+    throw new Error(
+      `当前浏览器不支持 ${format.toUpperCase()} MediaRecorder 编码`
+    );
+  }
+  const width = Math.round(
+    clampNumber(options.width, 64, 1920, 1280)
+  );
+  const height = Math.round(
+    clampNumber(options.height, 64, 1080, 720)
+  );
+  const fps = Math.round(
+    clampNumber(options.fps, 1, 60, 30)
+  );
+  const duration = clampNumber(options.duration, 0.2, 60, 5);
+  const code = String(options.code || "").trim();
+  if (!code) {
+    throw new Error("canvas-video 需要提供绘制代码 code");
+  }
+  const token = crypto.randomUUID();
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("sandbox", "allow-scripts");
+  iframe.style.cssText =
+    "position:fixed;left:-10000px;top:-10000px;width:1px;height:1px;border:0;";
+  const payload = JSON.stringify({
+    token,
+    width,
+    height,
+    fps,
+    duration,
+    mimeType,
+    code,
+  }).replaceAll("<", "\\u003c");
+  iframe.srcdoc = `<!doctype html>
+<html>
+<body style="margin:0;background:#000">
+<canvas id="film" width="${width}" height="${height}"></canvas>
+<script>
+(() => {
+  const options = ${payload};
+  const canvas = document.getElementById("film");
+  const context = canvas.getContext("2d", { alpha: false });
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const draw = new AsyncFunction(
+    "ctx",
+    "canvas",
+    "time",
+    "frame",
+    "options",
+    options.code
+  );
+  const stream = canvas.captureStream(options.fps);
+  const recorder = new MediaRecorder(stream, {
+    mimeType: options.mimeType,
+    videoBitsPerSecond: Math.max(
+      500000,
+      Math.round(options.width * options.height * options.fps * 0.12)
+    ),
+  });
+  const chunks = [];
+  recorder.ondataavailable = (event) => {
+    if (event.data && event.data.size) chunks.push(event.data);
+  };
+  recorder.onerror = (event) => {
+    parent.postMessage(
+      {
+        token: options.token,
+        ok: false,
+        error: event.error?.message || "MediaRecorder 录制失败",
+      },
+      "*"
+    );
+  };
+  recorder.onstop = async () => {
+    try {
+      const blob = new Blob(chunks, { type: options.mimeType });
+      const bytes = await blob.arrayBuffer();
+      parent.postMessage(
+        {
+          token: options.token,
+          ok: true,
+          bytes,
+          mimeType: options.mimeType,
+          size: blob.size,
+        },
+        "*",
+        [bytes]
+      );
+    } catch (error) {
+      parent.postMessage(
+        {
+          token: options.token,
+          ok: false,
+          error: error?.message || String(error),
+        },
+        "*"
+      );
+    } finally {
+      stream.getTracks().forEach((track) => track.stop());
+    }
+  };
+  recorder.start(250);
+  const startedAt = performance.now();
+  let frame = 0;
+  const nextFrame = async () => {
+    try {
+      const time = (performance.now() - startedAt) / 1000;
+      frame += 1;
+      await draw(context, canvas, time, frame, options);
+      if (time < options.duration) {
+        setTimeout(nextFrame, Math.max(1, 1000 / options.fps));
+      } else {
+        setTimeout(() => {
+          if (recorder.state !== "inactive") recorder.stop();
+        }, 120);
+      }
+    } catch (error) {
+      if (recorder.state !== "inactive") recorder.stop();
+      parent.postMessage(
+        {
+          token: options.token,
+          ok: false,
+          error: error?.stack || error?.message || String(error),
+        },
+        "*"
+      );
+    }
+  };
+  nextFrame();
+})();
+</script>
+</body>
+</html>`;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      window.removeEventListener("message", onMessage);
+      window.clearTimeout(timer);
+      iframe.remove();
+    };
+    const onMessage = (event) => {
+      if (event.source !== iframe.contentWindow) return;
+      const data = event.data;
+      if (!data || data.token !== token) return;
+      if (settled) return;
+      settled = true;
+      if (!data.ok) {
+        cleanup();
+        reject(new Error(data.error || "浏览器视频生成失败"));
+        return;
+      }
+      const blob = new Blob([data.bytes], {
+        type: data.mimeType || mimeType,
+      });
+      cleanup();
+      resolve(blob);
+    };
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("浏览器视频生成超时"));
+    }, Math.ceil(duration * 1000) + 20000);
+    window.addEventListener("message", onMessage);
+    document.body.appendChild(iframe);
+  });
+};
+
+const recordCanvasVideo = async (options = {}) => {
+  const format = options.format === "webm" ? "webm" : "mp4";
+  const mimeType = supportedVideoMime(format);
+  if (!mimeType) {
+    throw new Error(
+      `当前浏览器不支持 ${format.toUpperCase()} MediaRecorder 编码`
+    );
+  }
+  const width = Math.round(
+    clampNumber(options.width, 64, 1920, 1280)
+  );
+  const height = Math.round(
+    clampNumber(options.height, 64, 1080, 720)
+  );
+  const fps = Math.round(
+    clampNumber(options.fps, 1, 60, 30)
+  );
+  const duration = clampNumber(options.duration, 0.2, 60, 5);
+  const code = String(options.code || "").trim();
+  if (!code) {
+    throw new Error("canvas-video 需要提供绘制代码 code");
+  }
+  const engine =
+    options.engine === "three" ? "three" : "canvas";
+  const serverBase = String(
+    window.__CHAT_DEMO_HARNESS_SERVER_URL__ ||
+      "http://127.0.0.1:8899/"
+  ).replace(/\/+$/, "/");
+  const threeUrl = new URL(
+    "vendor/three.min.js",
+    serverBase
+  ).href;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.style.cssText =
+    "position:fixed;left:0;top:0;pointer-events:none;opacity:0.001;z-index:-1;";
+  document.body.appendChild(canvas);
+  const context = canvas.getContext("2d", { alpha: false });
+  const stream = canvas.captureStream(fps);
+  const track = stream.getVideoTracks()[0];
+  const recorder = new MediaRecorder(stream, {
+    mimeType,
+    videoBitsPerSecond: Math.max(
+      500000,
+      Math.round(width * height * fps * 0.12)
+    ),
+  });
+  const chunks = [];
+  recorder.ondataavailable = (event) => {
+    if (event.data?.size) chunks.push(event.data);
+  };
+
+  const workerSource = `
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    self.onmessage = async (event) => {
+      const {
+        code,
+        width,
+        height,
+        fps,
+        duration,
+        options,
+        engine,
+        threeUrl,
+      } = event.data;
+      try {
+        const canvas = new OffscreenCanvas(width, height);
+        let context;
+        let THREE = null;
+        let renderer = null;
+        let scene = null;
+        let camera = null;
+        if (engine === "three") {
+          importScripts(threeUrl);
+          THREE = self.THREE;
+          const gl = canvas.getContext("webgl2", {
+            alpha: false,
+            antialias: true,
+            preserveDrawingBuffer: true,
+          });
+          if (!gl || !THREE) {
+            throw new Error("Three.js WebGL2 初始化失败");
+          }
+          renderer = new THREE.WebGLRenderer({
+            canvas,
+            context: gl,
+            antialias: true,
+          });
+          renderer.setSize(width, height, false);
+          renderer.setClearColor(0x050816, 1);
+          scene = new THREE.Scene();
+          camera = new THREE.PerspectiveCamera(
+            50,
+            width / height,
+            0.1,
+            100
+          );
+          camera.position.set(0, 0, 4);
+          context = gl;
+        } else {
+          context = canvas.getContext("2d", { alpha: false });
+        }
+        const draw = new AsyncFunction(
+          "ctx",
+          "canvas",
+          "time",
+          "frame",
+          "options",
+          "THREE",
+          "scene",
+          "camera",
+          "renderer",
+          code
+        );
+        const totalFrames = Math.max(1, Math.ceil(duration * fps));
+        const frameDelay = 1000 / fps;
+        for (let frame = 0; frame < totalFrames; frame += 1) {
+          const startedAt = performance.now();
+          const time = frame / fps;
+          await draw(
+            context,
+            canvas,
+            time,
+            frame,
+            options,
+            THREE,
+            scene,
+            camera,
+            renderer
+          );
+          if (renderer && scene && camera) {
+            renderer.render(scene, camera);
+          }
+          const bitmap = canvas.transferToImageBitmap();
+          self.postMessage(
+            { type: "frame", bitmap, time },
+            [bitmap]
+          );
+          const remaining = frameDelay - (performance.now() - startedAt);
+          if (remaining > 0) {
+            await new Promise((resolve) => setTimeout(resolve, remaining));
+          }
+        }
+        self.postMessage({ type: "done" });
+      } catch (error) {
+        self.postMessage({
+          type: "error",
+          error: error?.stack || error?.message || String(error),
+        });
+      }
+    };
+  `;
+  const workerUrl = URL.createObjectURL(
+    new Blob([workerSource], { type: "text/javascript" })
+  );
+  const worker = new Worker(workerUrl);
+
+  let settled = false;
+  let timeoutId = 0;
+  const cleanup = () => {
+    window.clearTimeout(timeoutId);
+    worker.terminate();
+    URL.revokeObjectURL(workerUrl);
+    stream.getTracks().forEach((item) => item.stop());
+    canvas.remove();
+  };
+  const blob = await new Promise((resolve, reject) => {
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      if (recorder.state !== "inactive") {
+        try {
+          recorder.stop();
+        } catch {
+          // The stream may already be stopped after a recorder error.
+        }
+      }
+      cleanup();
+      reject(
+        error instanceof Error ? error : new Error(String(error))
+      );
+    };
+    recorder.onerror = (event) =>
+      fail(event.error || new Error("MediaRecorder 录制失败"));
+    recorder.onstop = () => {
+      if (settled) return;
+      settled = true;
+      const output = new Blob(chunks, { type: mimeType });
+      cleanup();
+      resolve(output);
+    };
+    worker.onerror = (event) =>
+      fail(new Error(event.message || "生成 Worker 执行失败"));
+    worker.onmessage = (event) => {
+      const message = event.data || {};
+      if (message.type === "frame" && message.bitmap) {
+        context.drawImage(
+          message.bitmap,
+          0,
+          0,
+          width,
+          height
+        );
+        message.bitmap.close();
+        track.requestFrame?.();
+      } else if (message.type === "done") {
+        window.setTimeout(() => {
+          if (recorder.state !== "inactive") recorder.stop();
+        }, 180);
+      } else if (message.type === "error") {
+        fail(new Error(message.error || "生成代码执行失败"));
+      }
+    };
+    timeoutId = window.setTimeout(
+      () => fail(new Error("浏览器视频生成超时")),
+      Math.ceil(duration * 1000) + 20000
+    );
+    recorder.start(200);
+    worker.postMessage({
+      code,
+      width,
+      height,
+      fps,
+      duration,
+      options,
+      engine,
+      threeUrl,
+    });
+  });
+  if (!blob.size) {
+    throw new Error("MediaRecorder 没有生成有效的视频数据");
+  }
+  return blob;
+};
+
+const generateBinaryInWorker = async (options = {}) => {
+  const code = String(options.code || "").trim();
+  if (!code) {
+    throw new Error("worker-binary 需要提供生成代码 code");
+  }
+  const mime = String(
+    options.mime || "application/octet-stream"
+  );
+  const timeoutMs = Math.round(
+    clampNumber(options.timeout_ms, 500, 120000, 30000)
+  );
+  const workerSource = `
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    self.onmessage = async (event) => {
+      try {
+        const generate = new AsyncFunction("options", event.data.code);
+        let value = await generate(event.data.options);
+        if (typeof value === "string" && /^data:/i.test(value)) {
+          const response = await fetch(value);
+          value = await response.arrayBuffer();
+        }
+        if (value instanceof Blob) {
+          value = await value.arrayBuffer();
+        }
+        if (value == null) throw new Error("生成代码没有返回数据");
+        const bytes =
+          value instanceof ArrayBuffer
+            ? new Uint8Array(value)
+            : value instanceof Uint8Array
+              ? value
+              : ArrayBuffer.isView(value)
+                ? new Uint8Array(
+                    value.buffer,
+                    value.byteOffset,
+                    value.byteLength
+                  )
+                : new TextEncoder().encode(String(value));
+        const buffer = bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength
+        );
+        self.postMessage({ ok: true, bytes: buffer }, [buffer]);
+      } catch (error) {
+        self.postMessage({
+          ok: false,
+          error: error?.stack || error?.message || String(error),
+        });
+      }
+    };
+  `;
+  const workerUrl = URL.createObjectURL(
+    new Blob([workerSource], { type: "text/javascript" })
+  );
+  const worker = new Worker(workerUrl);
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        worker.terminate();
+        reject(new Error("浏览器二进制生成超时"));
+      }, timeoutMs);
+      worker.onerror = (event) => {
+        window.clearTimeout(timer);
+        worker.terminate();
+        reject(
+          new Error(event.message || "生成 Worker 执行失败")
+        );
+      };
+      worker.onmessage = (event) => {
+        window.clearTimeout(timer);
+        worker.terminate();
+        if (!event.data?.ok) {
+          reject(
+            new Error(
+              event.data?.error || "浏览器二进制生成失败"
+            )
+          );
+          return;
+        }
+        resolve(new Blob([event.data.bytes], { type: mime }));
+      };
+      worker.postMessage({ code, options });
+    });
+  } finally {
+    URL.revokeObjectURL(workerUrl);
+  }
+};
+
+const generators = new Map([
+  [
+    "canvas-video",
+    {
+      description:
+        "在隔离 Worker 的 OffscreenCanvas 中绘制动画，把帧传回主线程，通过 MediaRecorder 输出 MP4 或 WebM。code 可使用 ctx、canvas、time、frame、options；engine=three 时额外提供 THREE、scene、camera、renderer。",
+      formats: ["mp4", "webm"],
+      engines: ["canvas", "three"],
+      run: recordCanvasVideo,
+    },
+  ],
+  [
+    "worker-binary",
+    {
+      description:
+        "在隔离 Worker 中执行浏览器端生成代码。code 可返回 ArrayBuffer、Uint8Array、Blob、data URL 或字符串；适合使用 WebAssembly、WebCodecs 或纯 JavaScript 生成任意二进制格式。",
+      formats: ["任意二进制"],
+      engines: ["worker"],
+      run: generateBinaryInWorker,
+    },
+  ],
+]);
+
+export const registerBrowserGenerator = (name, generator) => {
+  const normalized = String(name || "").trim();
+  if (!normalized) throw new Error("生成器名称不能为空");
+  if (typeof generator?.run !== "function") {
+    throw new Error("浏览器生成器必须提供 run 函数");
+  }
+  generators.set(normalized, {
+    description: String(generator.description || ""),
+    formats: Array.isArray(generator.formats)
+      ? generator.formats.map(String)
+      : [],
+    engines: Array.isArray(generator.engines)
+      ? generator.engines.map(String)
+      : [],
+    run: generator.run,
+  });
+};
+
+export const getBrowserGeneratorCapabilities = () => ({
+  generators: [...generators.entries()].map(([name, generator]) => ({
+    name,
+    description: generator.description,
+    formats: generator.formats,
+    engines: generator.engines,
+  })),
+  mediaRecorder: {
+    mp4: supportedVideoMime("mp4"),
+    webm: supportedVideoMime("webm"),
+  },
+  webCodecs: {
+    videoEncoder: typeof VideoEncoder === "function",
+    audioEncoder: typeof AudioEncoder === "function",
+    videoFrame: typeof VideoFrame === "function",
+  },
+});
+
+export const runBrowserGenerator = async (name, options) => {
+  const generator = generators.get(String(name || ""));
+  if (!generator) throw new Error(`未知浏览器生成器：${name}`);
+  return generator.run(options || {});
+};

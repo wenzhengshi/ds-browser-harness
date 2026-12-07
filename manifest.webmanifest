@@ -1,0 +1,9 @@
+{
+  "name": "DS Browser Harness",
+  "short_name": "DSH",
+  "start_url": "./app.html",
+  "display": "standalone",
+  "background_color": "#f7f9ff",
+  "theme_color": "#3158d8",
+  "icons": []
+}

@@ -1,0 +1,14 @@
+# Architecture
+
+- `app.html`: browser application bundle
+- `server.mjs`: local static server and web-search/read proxy
+- `js/idb.js`: IndexedDB persistence
+- `js/browser-fs.js`: virtual and mounted-file workspace
+- `js/tools.js`: browser tools
+- `js/browser-generators.js`: browser-native generator registry
+- `js/llm.js`: OpenAI/Anthropic-compatible streaming adapters
+- `js/runtime.js`: standalone runtime
+- `chat-demo-ui`: compiled DSH UI bridge
+- `vendor/three.min.js`: local Three.js runtime
+
+The host process serves files and proxies public web requests. It does not execute model-provided Python, Node, Shell, or ffmpeg commands.

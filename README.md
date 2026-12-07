@@ -1,0 +1,92 @@
+# DS Browser Harness
+
+> A zero-install, browser-native AI agent workbench for local files, web research, vision, and artifact generation.
+
+DS Browser Harness 是一个运行在浏览器中的 AI Agent 工作台。它使用 IndexedDB 保存会话、附件和工作区文件，工具执行与产物生成尽量留在浏览器内完成。
+
+当前版本：`0.1.0`
+
+## 功能
+
+- 浏览器聊天界面与会话持久化
+- IndexedDB 虚拟文件工作区
+- 挂载 Chromium/Edge 本地文件夹
+- 文本文件、二进制文件、ZIP 和任意字节写入
+- PNG/JPEG/WebP/GIF/SVG 图片预览与下载
+- 浏览器内图片识别
+- 天气、新闻和公开网页搜索代理
+- 浏览器内 Canvas/Three.js 动画生成 MP4/WebM
+- 隔离 Worker 生成任意 ArrayBuffer/Blob
+- DSH 官方工具卡、文件预览和图片灯箱组件
+
+## 启动
+
+要求：Node.js 22.19+ 或 24+，以及 Chromium/Edge。
+
+Windows：
+
+```powershell
+.\start.cmd
+```
+
+或手动启动：
+
+```powershell
+node server.mjs 8899
+```
+
+然后打开：
+
+```text
+http://127.0.0.1:8899/app.html
+```
+
+## API Key
+
+进入侧栏“设置”，在通用设置中填写 API Key。Key 仅保存在当前浏览器的 IndexedDB/localStorage 中。
+
+也可以通过环境变量在启动前提供：
+
+```powershell
+$env:DS_BROWSER_HARNESS_API_KEY="your-key"
+.\start.cmd
+```
+
+## 浏览器要求
+
+- Chromium 或 Edge
+- MP4 生成依赖浏览器的 MediaRecorder/WebCodecs 支持
+- 若不支持 MP4，可使用 WebM
+- 挂载本地文件夹依赖 File System Access API
+
+## 安全
+
+- 不做云端数据同步
+- API Key 不写入 HTML 源码
+- 模型生成的 JavaScript 在 Worker 或受限上下文中执行
+- 不提供宿主机 Shell、Python、Node 或 ffmpeg 执行接口
+- 浏览器服务默认仅监听 `127.0.0.1`
+
+## 开发说明
+
+本版本是发布候选结构，运行时不需要 npm 依赖。浏览器生成器插件入口：
+
+```js
+window.browserHarnessGenerators.registerBrowserGenerator(
+  "my-generator",
+  {
+    description: "My browser-native generator",
+    formats: ["myext"],
+    engines: ["worker"],
+    run: async (options) => new Blob([]),
+  }
+)
+```
+
+## 许可证与商标
+
+项目代码采用 MIT License。上游 MIT 版权声明和第三方依赖声明分别保存在 `UPSTREAM_LICENSE`、`THIRD_PARTY_NOTICES.md`。
+
+本项目与任何模型提供商均无官方关联。发布版 UI 已移除官方 Logo 和产品名称；技术 API 域名、模型标识及许可证中的第三方名称仅用于兼容和合规。
+
+详见 `TRADEMARKS.md`。
