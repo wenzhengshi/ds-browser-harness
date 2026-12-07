@@ -226,10 +226,9 @@ const recordCanvasVideo = async (options = {}) => {
     window.__CHAT_DEMO_HARNESS_SERVER_URL__ ||
       "http://127.0.0.1:8899/"
   ).replace(/\/+$/, "/");
-  const threeUrl = new URL(
-    "vendor/three.min.js",
-    serverBase
-  ).href;
+  const threeUrl =
+    window.__DS_STANDALONE_THREE_URL__ ||
+    new URL("vendor/three.min.js", serverBase).href;
 
   const canvas = document.createElement("canvas");
   canvas.width = width;

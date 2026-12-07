@@ -3,6 +3,7 @@
 ## 0.1.0
 
 - Initial open-source release candidate
+- Self-contained `standalone.html` with embedded runtime, tool UI, CSS and Three.js
 - Browser-native agent workspace backed by IndexedDB
 - File, ZIP and arbitrary binary tools
 - Web search and URL reading proxy

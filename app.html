@@ -9351,6 +9351,7 @@
   const resolveApiKey = async () => {
     const existing = currentApiKey();
     if (isRealApiKey(existing)) return existing;
+    if (window.__DS_STANDALONE_MODE__ === true) return "";
     try {
       const response = await (window.__CHAT_DEMO_NATIVE_FETCH__ ||
         window.fetch)(
@@ -9390,12 +9391,25 @@
         generatorModule,
       ] =
         await Promise.all([
-          import(new URL("js/idb.js", base).href),
-          import(new URL("js/browser-fs.js", base).href),
-          import(new URL("js/llm.js", base).href),
-          import(new URL("js/tools.js", base).href),
           import(
-            new URL("js/browser-generators.js", base).href
+            window.__DS_STANDALONE_MODULES__?.idb ||
+              new URL("js/idb.js", base).href
+          ),
+          import(
+            window.__DS_STANDALONE_MODULES__?.fs ||
+              new URL("js/browser-fs.js", base).href
+          ),
+          import(
+            window.__DS_STANDALONE_MODULES__?.llm ||
+              new URL("js/llm.js", base).href
+          ),
+          import(
+            window.__DS_STANDALONE_MODULES__?.tools ||
+              new URL("js/tools.js", base).href
+          ),
+          import(
+            window.__DS_STANDALONE_MODULES__?.generators ||
+              new URL("js/browser-generators.js", base).href
           ),
         ]);
       const storage = new idbModule.HarnessStorage();
@@ -9496,18 +9510,28 @@
     toolUiPromise = (async () => {
       const base = serverUrl();
       if (
+        !window.__DS_STANDALONE_TOOL_UI_CSS_INLINE__ &&
         !document.querySelector(
           'link[data-chat-demo-harness-tool-ui="true"]'
         )
       ) {
         const link = document.createElement("link");
         link.rel = "stylesheet";
-        link.href = new URL("chat-demo-ui/harness-tool-ui.css", base).href;
+        link.href =
+          window.__DS_STANDALONE_TOOL_UI_CSS_URL__ ||
+          new URL(
+            "chat-demo-ui/harness-tool-ui.css",
+            base
+          ).href;
         link.dataset.chatDemoHarnessToolUi = "true";
         document.head.appendChild(link);
       }
       return import(
-        new URL("chat-demo-ui/harness-tool-ui.js", base).href
+        window.__DS_STANDALONE_TOOL_UI_URL__ ||
+          new URL(
+            "chat-demo-ui/harness-tool-ui.js",
+            base
+          ).href
       );
     })();
     return toolUiPromise;
