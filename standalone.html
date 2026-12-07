@@ -10220,6 +10220,15 @@
       userPrompt: currentUserPrompt,
       calls: [],
     };
+    const mediaArtifactRequested =
+      /(?:视频|动画|动画片|mp4|webm|threejs|three\.js|canvas|音视频)/i.test(
+        currentUserPrompt
+      );
+    const artifactRequested =
+      mediaArtifactRequested ||
+      /(?:生成|制作|创建|绘制|导出|下载|转换|打包|写(?:一个|一份|个|份)).{0,80}(?:文件|图片|网页|html|pdf|zip|docx|xlsx|pptx|ppt|word|excel|代码|程序|脚本)/i.test(
+        currentUserPrompt
+      );
     const zipRequested =
       /(?:zip|压缩包|打包|归档|压缩文件|docx|xlsx|pptx|odt|ods|odp|epub|office|word|excel|ppt|powerpoint)/i.test(
         currentUserPrompt
@@ -10234,6 +10243,19 @@
         (definition.name !== "run_javascript" ||
           javascriptRequested)
     );
+    const artifactToolNames = new Set([
+      "browser_generate",
+      "create_zip",
+      "write_binary_file",
+      "write_file",
+    ]);
+    const hasSuccessfulArtifactCall = () =>
+      runCalls.some(
+        (call) =>
+          artifactToolNames.has(call.name) &&
+          call.state !== "running" &&
+          call.state !== "error"
+      );
     let nextBlockIndex = 0;
     let thinkingIndex = -1;
     let textIndex = -1;
@@ -10466,7 +10488,8 @@
 
     let finalStopReason = "end_turn";
     let automaticContinuations = 0;
-    for (let step = 0; step < MAX_STEPS; step += 1) {
+    const maxSteps = artifactRequested ? MAX_STEPS + 4 : MAX_STEPS;
+    for (let step = 0; step < maxSteps; step += 1) {
       if (signal?.aborted) throw new DOMException("已停止", "AbortError");
       const llm = new harnessState.LLMClient({
         apiKey,
@@ -10475,7 +10498,7 @@
         model:
           String(window.__CHAT_DEMO_HARNESS_MODEL__ || "").trim() ||
           DEFAULT_MODEL,
-        maxTokens: 4096,
+        maxTokens: artifactRequested ? 8192 : 4096,
         thinking: thinkingEnabled,
       });
       let stepText = "";
@@ -10541,7 +10564,12 @@
         }
       }
       if (!finalEvent) throw new Error("模型流没有返回完成事件");
-      if (stepText.trim()) hasVisibleAnswer = true;
+      if (
+        stepText.trim() &&
+        (!artifactRequested || hasSuccessfulArtifactCall())
+      ) {
+        hasVisibleAnswer = true;
+      }
       finalStopReason =
         finalEvent.stopReason === "tool_calls"
           ? "tool_use"
@@ -10566,15 +10594,20 @@
             cleanStepText
           );
         const needsAutomaticContinuation =
-          automaticContinuations < 2 &&
-          (!cleanStepText ||
+          automaticContinuations < (artifactRequested ? 4 : 2) &&
+          ((artifactRequested && !hasSuccessfulArtifactCall()) ||
+            !cleanStepText ||
             (runCalls.length > 0 && planningOnly));
         if (needsAutomaticContinuation) {
           automaticContinuations += 1;
           messages.push({
             role: "user",
             content:
-              "请继续执行并完成当前任务。不要只说明计划、准备动作或“先看一下”；如仍需读取信息请调用工具，如已有足够信息请立即写入最终产物并简要汇报。",
+              artifactRequested && !hasSuccessfulArtifactCall()
+                ? mediaArtifactRequested
+                  ? "不要再列出文件或重复能力说明。现在立即调用 browser_generate，使用 canvas-video 生成用户要求的 MP4/WebM。必须提供完整的 options 和可执行 code；完成后说明 output_path，不能只回复计划。"
+                  : "不要再只做只读检查。现在立即调用写入工具真正生成用户要求的文件，完成后说明 output_path，不能只回复计划。"
+                : "请继续执行并完成当前任务。不要只说明计划、准备动作或“先看一下”；如仍需读取信息请调用工具，如已有足够信息请立即写入最终产物并简要汇报。",
           });
           continue;
         }
@@ -10671,7 +10704,7 @@
       }
       yield* emitText("\n");
       void refreshWorkspaceFiles();
-      if (step === MAX_STEPS - 1) {
+      if (step === maxSteps - 1) {
         finalStopReason = "max_tokens";
       }
     }
@@ -10695,7 +10728,11 @@
         )
       );
       const fallbackParts = [];
-      if (successLines.length) {
+      if (artifactRequested && !hasSuccessfulArtifactCall()) {
+        fallbackParts.push(
+          "本轮只完成了检查和准备，模型没有真正调用生成或写入工具，因此没有产生文件。请重新发送一次生成要求。"
+        );
+      } else if (successLines.length) {
         fallbackParts.push(
           `本轮工具已成功执行：\n\n${successLines.join("\n")}`
         );
