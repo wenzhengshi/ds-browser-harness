@@ -472,6 +472,44 @@ const server = createServer(async (request, response) => {
       }
       return;
     }
+    if (
+      url.pathname.startsWith(
+        "/__browser-harness/static/chat/static/"
+      )
+    ) {
+      const relativePath = url.pathname.slice(
+        "/__browser-harness/static/".length
+      );
+      if (
+        !/^chat\/static\/opus-decoder[0-9a-z._-]*\.wasm$/i.test(
+          relativePath
+        )
+      ) {
+        sendJson(response, 404, { error: "not-found" });
+        return;
+      }
+      const upstream = new URL(
+        `${relativePath}${url.search}`,
+        "https://fe-static.deepseek.com/"
+      );
+      const result = await fetch(upstream, {
+        headers: { accept: "application/wasm,*/*" },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!result.ok) {
+        sendJson(response, 502, { error: "asset-upstream-failed" });
+        return;
+      }
+      const bytes = Buffer.from(await result.arrayBuffer());
+      response.writeHead(200, {
+        "access-control-allow-origin": "*",
+        "cache-control": "public, max-age=86400",
+        "content-length": bytes.length,
+        "content-type": "application/wasm",
+      });
+      response.end(bytes);
+      return;
+    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       sendJson(response, 405, { error: "method-not-allowed" });
       return;
