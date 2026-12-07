@@ -1,6 +1,7 @@
 # Architecture
 
 - `app.html`: browser application bundle
+- `app-chunks/`: sequentially loaded application scripts for low browser heap usage
 - `server.mjs`: local static server and web-search/read proxy
 - `js/idb.js`: IndexedDB persistence and per-conversation workspace allocation
 - `js/browser-fs.js`: virtual and mounted-file workspace

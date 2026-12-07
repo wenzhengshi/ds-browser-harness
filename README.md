@@ -52,6 +52,7 @@ standalone.html
 ## 功能
 
 - 浏览器聊天界面与会话持久化
+- 低内存脚本加载，避免移动端和后台标签页因巨型 data URL 脚本卡死
 - 每个对话独立的 IndexedDB 文件工作区，附件与生成文件不会跨对话混入
 - IndexedDB 虚拟文件工作区
 - 挂载 Chromium/Edge 本地文件夹
