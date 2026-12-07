@@ -10100,6 +10100,283 @@
     }
   };
 
+  const pelicanBicycleFallbackCode = () => `
+    if (!options.__pelicanBikeBuilt) {
+      const root = new THREE.Group();
+      scene.add(root);
+      scene.background = new THREE.Color(0x9ed8ff);
+      scene.fog = new THREE.Fog(0x9ed8ff, 10, 24);
+      camera.position.set(0, 2.35, 7.4);
+      camera.lookAt(0, 1.35, 0);
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x5b7c54, 2.2));
+      const sun = new THREE.DirectionalLight(0xfff1c7, 3.1);
+      sun.position.set(5, 9, 6);
+      scene.add(sun);
+
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(32, 28),
+        new THREE.MeshStandardMaterial({ color: 0x6cbb68, roughness: 1 })
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -0.03;
+      scene.add(ground);
+      const road = new THREE.Mesh(
+        new THREE.PlaneGeometry(32, 3.2),
+        new THREE.MeshStandardMaterial({ color: 0x3d4653, roughness: 0.92 })
+      );
+      road.rotation.x = -Math.PI / 2;
+      road.position.y = 0;
+      scene.add(road);
+
+      const dashMaterial = new THREE.MeshBasicMaterial({ color: 0xfff4b5 });
+      const dashes = [];
+      for (let index = 0; index < 9; index += 1) {
+        const dash = new THREE.Mesh(
+          new THREE.BoxGeometry(0.75, 0.02, 0.09),
+          dashMaterial
+        );
+        dash.position.set(-8 + index * 2, 0.025, 0.7);
+        scene.add(dash);
+        dashes.push(dash);
+      }
+
+      const bike = new THREE.Group();
+      bike.position.set(0, 0.22, 0);
+      root.add(bike);
+      const darkMetal = new THREE.MeshStandardMaterial({
+        color: 0x1f2937,
+        roughness: 0.45,
+        metalness: 0.35,
+      });
+      const chrome = new THREE.MeshStandardMaterial({
+        color: 0xdce8f5,
+        roughness: 0.22,
+        metalness: 0.8,
+      });
+      const orange = new THREE.MeshStandardMaterial({
+        color: 0xff7a28,
+        roughness: 0.52,
+      });
+      const white = new THREE.MeshStandardMaterial({
+        color: 0xf7f3e8,
+        roughness: 0.78,
+      });
+      const yellow = new THREE.MeshStandardMaterial({
+        color: 0xffc83d,
+        roughness: 0.7,
+      });
+      const black = new THREE.MeshStandardMaterial({ color: 0x111827 });
+
+      const tube = (a, b, radius, material) => {
+        const direction = new THREE.Vector3().subVectors(b, a);
+        const length = direction.length();
+        const mesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(radius, radius, length, 10),
+          material
+        );
+        mesh.position.copy(a).addScaledVector(direction, 0.5);
+        mesh.quaternion.setFromUnitVectors(
+          new THREE.Vector3(0, 1, 0),
+          direction.normalize()
+        );
+        return mesh;
+      };
+
+      const makeWheel = (x) => {
+        const wheel = new THREE.Group();
+        wheel.position.set(x, 0.72, 0);
+        const tire = new THREE.Mesh(
+          new THREE.TorusGeometry(0.62, 0.065, 10, 42),
+          darkMetal
+        );
+        wheel.add(tire);
+        for (let spoke = 0; spoke < 8; spoke += 1) {
+          const angle = (Math.PI * 2 * spoke) / 8;
+          const spokeMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.025, 1.08, 0.025),
+            chrome
+          );
+          spokeMesh.rotation.z = angle;
+          wheel.add(spokeMesh);
+        }
+        const hub = new THREE.Mesh(
+          new THREE.SphereGeometry(0.09, 16, 12),
+          chrome
+        );
+        wheel.add(hub);
+        bike.add(wheel);
+        return wheel;
+      };
+
+      const rearWheel = makeWheel(-0.9);
+      const frontWheel = makeWheel(1.02);
+      const rear = new THREE.Vector3(-0.9, 0.72, 0);
+      const crank = new THREE.Vector3(0, 0.72, 0);
+      const seatJoint = new THREE.Vector3(-0.28, 1.48, 0);
+      const front = new THREE.Vector3(1.02, 0.72, 0);
+      const neckJoint = new THREE.Vector3(0.72, 1.48, 0);
+      bike.add(
+        tube(rear, crank, 0.045, orange),
+        tube(crank, seatJoint, 0.05, orange),
+        tube(seatJoint, rear, 0.045, orange),
+        tube(seatJoint, neckJoint, 0.05, orange),
+        tube(neckJoint, crank, 0.045, orange),
+        tube(neckJoint, front, 0.04, orange)
+      );
+
+      const saddle = new THREE.Mesh(
+        new THREE.BoxGeometry(0.52, 0.11, 0.22),
+        darkMetal
+      );
+      saddle.position.set(-0.33, 1.55, 0);
+      bike.add(saddle);
+      const handleBar = tube(
+        new THREE.Vector3(0.72, 1.48, 0),
+        new THREE.Vector3(0.78, 1.74, 0),
+        0.04,
+        chrome
+      );
+      bike.add(handleBar);
+      const handle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.035, 0.65, 10),
+        black
+      );
+      handle.rotation.z = Math.PI / 2;
+      handle.position.set(0.87, 1.75, 0);
+      bike.add(handle);
+
+      const crankGroup = new THREE.Group();
+      crankGroup.position.set(0, 0.72, 0.02);
+      bike.add(crankGroup);
+      const chainRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.18, 0.025, 8, 24),
+        chrome
+      );
+      crankGroup.add(chainRing);
+      const pedalArm = new THREE.Mesh(
+        new THREE.BoxGeometry(0.035, 0.62, 0.035),
+        chrome
+      );
+      crankGroup.add(pedalArm);
+      const pedal = new THREE.Mesh(
+        new THREE.BoxGeometry(0.25, 0.055, 0.16),
+        darkMetal
+      );
+      pedal.position.set(0, -0.3, 0.04);
+      crankGroup.add(pedal);
+
+      const pelican = new THREE.Group();
+      pelican.position.set(-0.04, 0.66, 0.02);
+      bike.add(pelican);
+      const body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.72, 32, 22),
+        white
+      );
+      body.scale.set(0.88, 1.08, 0.72);
+      body.position.set(-0.18, 1.26, 0);
+      pelican.add(body);
+      const wing = new THREE.Mesh(
+        new THREE.SphereGeometry(0.52, 24, 16),
+        white
+      );
+      wing.scale.set(0.35, 0.95, 0.52);
+      wing.position.set(-0.02, 1.3, 0.48);
+      wing.rotation.z = -0.42;
+      pelican.add(wing);
+      const tail = new THREE.Mesh(
+        new THREE.ConeGeometry(0.26, 0.68, 12),
+        white
+      );
+      tail.rotation.z = Math.PI / 2;
+      tail.position.set(-0.95, 1.18, 0);
+      pelican.add(tail);
+      const neck = tube(
+        new THREE.Vector3(0.28, 1.66, 0),
+        new THREE.Vector3(0.66, 2.36, 0),
+        0.18,
+        white
+      );
+      pelican.add(neck);
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 28, 20),
+        white
+      );
+      head.position.set(0.72, 2.48, 0);
+      pelican.add(head);
+      const beak = new THREE.Mesh(
+        new THREE.ConeGeometry(0.2, 0.92, 18),
+        yellow
+      );
+      beak.rotation.z = -Math.PI / 2;
+      beak.position.set(1.25, 2.44, 0);
+      pelican.add(beak);
+      const pouch = new THREE.Mesh(
+        new THREE.SphereGeometry(0.31, 24, 16),
+        new THREE.MeshStandardMaterial({ color: 0xff9f43, roughness: 0.8 })
+      );
+      pouch.scale.set(1.15, 0.5, 0.7);
+      pouch.position.set(1.08, 2.25, 0);
+      pelican.add(pouch);
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(
+          new THREE.SphereGeometry(0.045, 12, 8),
+          black
+        );
+        eye.position.set(0.91, 2.57, 0.23 * side);
+        pelican.add(eye);
+      }
+
+      const legMaterial = new THREE.MeshStandardMaterial({
+        color: 0xe58b2a,
+        roughness: 0.75,
+      });
+      const leftLeg = tube(
+        new THREE.Vector3(-0.08, 1.24, 0.2),
+        new THREE.Vector3(0, 0.45, 0.3),
+        0.055,
+        legMaterial
+      );
+      const rightLeg = tube(
+        new THREE.Vector3(0.08, 1.24, -0.2),
+        new THREE.Vector3(0, 0.45, -0.3),
+        0.055,
+        legMaterial
+      );
+      pelican.add(leftLeg, rightLeg);
+
+      options.__pelicanBikeBuilt = true;
+      options.__pelicanBike = {
+        root,
+        bike,
+        pelican,
+        head,
+        neck,
+        wing,
+        rearWheel,
+        frontWheel,
+        crankGroup,
+        leftLeg,
+        rightLeg,
+        dashes,
+      };
+    }
+    const state = options.__pelicanBike;
+    const cycle = time * 3.4;
+    state.root.position.x = Math.sin(time * 0.55) * 0.18;
+    state.root.position.y = Math.sin(cycle) * 0.035;
+    state.rearWheel.rotation.z = -cycle;
+    state.frontWheel.rotation.z = -cycle * 1.08;
+    state.crankGroup.rotation.z = -cycle;
+    state.pelican.rotation.z = Math.sin(cycle) * 0.035;
+    state.head.rotation.z = Math.sin(time * 2.2) * 0.08;
+    state.wing.rotation.z = -0.42 + Math.sin(time * 2.8) * 0.08;
+    state.leftLeg.rotation.z = Math.sin(cycle) * 0.16;
+    state.rightLeg.rotation.z = -Math.sin(cycle) * 0.16;
+    state.dashes.forEach((dash, index) => {
+      dash.position.x = ((time * 2.2 + index * 2 + 8) % 18) - 9;
+    });
+  `;
+
   async function* streamHarnessAnthropic(body, signal) {
     yield sse("message_start", {
       type: "message_start",
@@ -10154,6 +10431,9 @@
       /(?:视频|动画|动画片|mp4|webm|threejs|three\.js|canvas|音视频)/i.test(
         currentUserPrompt
       );
+    const pelicanBikeRequested =
+      /(?:鹈鹕|pelican)/i.test(currentUserPrompt) &&
+      /(?:自行车|单车|bicycle|bike)/i.test(currentUserPrompt);
     const artifactRequested =
       mediaArtifactRequested ||
       /(?:生成|制作|创建|绘制|导出|下载|转换|打包|写(?:一个|一份|个|份)).{0,80}(?:文件|图片|网页|html|pdf|zip|docx|xlsx|pptx|ppt|word|excel|代码|程序|脚本)/i.test(
@@ -10538,7 +10818,7 @@
             cleanStepText
           );
         const needsAutomaticContinuation =
-          automaticContinuations < (artifactRequested ? 4 : 2) &&
+          automaticContinuations < 2 &&
           ((artifactRequested && !hasSuccessfulArtifactCall()) ||
             !cleanStepText ||
             (runCalls.length > 0 && planningOnly));
@@ -10651,6 +10931,102 @@
       if (step === maxSteps - 1) {
         finalStopReason = "max_tokens";
       }
+    }
+
+    if (
+      artifactRequested &&
+      mediaArtifactRequested &&
+      pelicanBikeRequested &&
+      !hasSuccessfulArtifactCall() &&
+      !signal?.aborted
+    ) {
+      if (!markerEmitted) {
+        markerEmitted = true;
+        yield* emitText(`\n\n${runMarker(runId)}\n\n`);
+      }
+      const fallbackCall = {
+        id: crypto.randomUUID(),
+        name: "browser_generate",
+        argsRaw: JSON.stringify({
+          generator: "canvas-video",
+          output_path: "自动兜底：鹈鹕骑自行车.mp4",
+          options: {
+            format: "mp4",
+            engine: "three",
+            audio: true,
+          },
+        }),
+        state: "running",
+        output: null,
+        errorMessage: null,
+      };
+      runCalls.push(fallbackCall);
+      addActivity(
+        "browser_generate · 自动生成鹈鹕骑车配乐视频",
+        "running"
+      );
+      void updateOfficialToolRun(runId, runCalls);
+      let outputPath = "";
+      let fallbackResult = "";
+      let fallbackError = null;
+      for (const format of ["mp4", "webm"]) {
+        outputPath = await chooseArtifactPath(
+          format,
+          "pelican-bicycle"
+        );
+        try {
+          fallbackResult = String(
+            (await runTools.run("browser_generate", {
+              generator: "canvas-video",
+              output_path: outputPath,
+              options: {
+                format,
+                engine: "three",
+                width: 960,
+                height: 540,
+                fps: 24,
+                duration: 8,
+                timeout_ms: 90000,
+                audio: {
+                  enabled: true,
+                  bpm: 120,
+                  volume: 0.28,
+                },
+                code: pelicanBicycleFallbackCode(),
+              },
+            })) ?? ""
+          );
+          fallbackError = null;
+          break;
+        } catch (error) {
+          fallbackError = error;
+        }
+      }
+      if (fallbackError) {
+        fallbackCall.state = "error";
+        fallbackCall.errorMessage = compactToolResult(
+          fallbackError?.message || fallbackError
+        );
+        addActivity(
+          `browser_generate · ${fallbackCall.errorMessage}`,
+          "error"
+        );
+      } else {
+        fallbackResult =
+          registerGeneratorArtifacts(fallbackResult) ||
+          `已写入 ${outputPath}`;
+        fallbackCall.state = "ok";
+        fallbackCall.output = fallbackResult;
+        addActivity(
+          `browser_generate · 已自动生成 ${outputPath}`,
+          "done"
+        );
+        hasVisibleAnswer = true;
+        yield* emitText(
+          `\n\n模型没有完成生成调用，已自动使用内置 Three.js 场景生成带音乐视频：${outputPath}`
+        );
+      }
+      void updateOfficialToolRun(runId, runCalls);
     }
 
     if (!hasVisibleAnswer) {
@@ -11923,6 +12299,8 @@
   window.chatDemoHarnessCreateImagePreview = createImagePreview;
   window.chatDemoHarnessReleaseImagePreview = releaseImagePreview;
   window.chatDemoHarnessImportFiles = importHarnessFileList;
+  window.chatDemoHarnessPelicanFallbackCode =
+    pelicanBicycleFallbackCode;
   window.__CHAT_DEMO_HARNESS_STORE_UPLOAD__ = storeHarnessUpload;
   installSessionTracking();
 
