@@ -166,18 +166,36 @@ export class LLMClient {
     this.config = config;
   }
 
-  async *stream({ system, messages, tools, signal }) {
+  async *stream({ system, messages, tools, signal, toolChoice }) {
     if (!this.config.apiKey) {
       throw new Error("请先在设置中配置 API Key");
     }
     if (this.config.apiFormat === "openai") {
-      yield* this.streamOpenAi({ system, messages, tools, signal });
+      yield* this.streamOpenAi({
+        system,
+        messages,
+        tools,
+        signal,
+        toolChoice,
+      });
       return;
     }
-    yield* this.streamAnthropic({ system, messages, tools, signal });
+    yield* this.streamAnthropic({
+      system,
+      messages,
+      tools,
+      signal,
+      toolChoice,
+    });
   }
 
-  async *streamAnthropic({ system, messages, tools, signal }) {
+  async *streamAnthropic({
+    system,
+    messages,
+    tools,
+    signal,
+    toolChoice,
+  }) {
     const response = await fetch(
       endpointFor(this.config.baseUrl, "anthropic"),
       {
@@ -193,6 +211,10 @@ export class LLMClient {
           system,
           messages: messagesToAnthropic(messages),
           tools: tools.length ? tools : undefined,
+          tool_choice:
+            tools.length && toolChoice === "required"
+              ? { type: "any" }
+              : undefined,
           max_tokens: this.config.maxTokens,
           stream: true,
           ...(this.config.thinking
@@ -290,7 +312,13 @@ export class LLMClient {
     };
   }
 
-  async *streamOpenAi({ system, messages, tools, signal }) {
+  async *streamOpenAi({
+    system,
+    messages,
+    tools,
+    signal,
+    toolChoice,
+  }) {
     const response = await fetch(endpointFor(this.config.baseUrl, "openai"), {
       method: "POST",
       headers: {
@@ -302,7 +330,7 @@ export class LLMClient {
         model: this.config.model,
         messages: [{ role: "system", content: system }, ...messagesToOpenAi(messages)],
         tools: tools.length ? toolsToOpenAi(tools) : undefined,
-        tool_choice: tools.length ? "auto" : undefined,
+        tool_choice: tools.length ? toolChoice || "auto" : undefined,
         max_tokens: this.config.maxTokens,
         ...(this.config.thinking !== undefined
           ? {

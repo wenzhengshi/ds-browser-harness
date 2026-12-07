@@ -10435,10 +10435,24 @@
       let stepThinking = "";
       let finalEvent = null;
       const streamingToolRuns = new Map();
+      const forceArtifactGeneration =
+        artifactRequested &&
+        !hasSuccessfulArtifactCall() &&
+        runCalls.some(
+          (call) =>
+            call.name === "browser_generator_capabilities" &&
+            call.state !== "error"
+        );
+      const stepToolDefinitions = forceArtifactGeneration
+        ? toolDefinitions.filter(
+            (definition) => definition.name === "browser_generate"
+          )
+        : toolDefinitions;
       for await (const event of llm.stream({
         system,
         messages,
-        tools: toolDefinitions,
+        tools: stepToolDefinitions,
+        toolChoice: forceArtifactGeneration ? "required" : undefined,
         signal,
       })) {
         if (signal?.aborted) {
