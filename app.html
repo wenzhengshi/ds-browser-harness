@@ -9994,8 +9994,8 @@
           );
         const needsAutomaticContinuation =
           automaticContinuations < 2 &&
-          runCalls.length > 0 &&
-          (!cleanStepText || planningOnly);
+          (!cleanStepText ||
+            (runCalls.length > 0 && planningOnly));
         if (needsAutomaticContinuation) {
           automaticContinuations += 1;
           messages.push({
