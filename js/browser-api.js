@@ -225,7 +225,6 @@ export class BrowserHarnessIntegration {
   persistTimers = new Map();
   activeTurns = new Map();
   pendingUserContent = new Map();
-  pendingHandles = new Map();
   attachments = new Map();
   titleBySession = new Map();
   muxListeners = new Set();
@@ -1667,23 +1666,10 @@ export class BrowserHarnessIntegration {
         });
       },
       pickDirectory: async () => {
-        if (!("showDirectoryPicker" in window)) {
-          return errorResponse(
-            "directory-unreadable",
-            "当前浏览器不支持 File System Access API，请使用 Chromium 或 Edge"
-          );
-        }
-        try {
-          const handle = await window.showDirectoryPicker({
-            mode: "readwrite",
-          });
-          const path = `/browser/${handle.name}`;
-          this.pendingHandles.set(path, handle);
-          return okResponse({ path });
-        } catch (error) {
-          if (error?.name === "AbortError") return okResponse({ path: null });
-          return errorResponse("directory-unreadable", errorMessage(error));
-        }
+        return errorResponse(
+          "directory-unavailable",
+          "已禁用真实目录挂载，请使用文件导入"
+        );
       },
       listDirectory: async (payload) => {
         const path = payload?.path || "/browser";
@@ -1734,41 +1720,22 @@ export class BrowserHarnessIntegration {
             (workspace) => this.workspaceViewOf(workspace).path === path
           );
           if (existing) {
-            const pendingHandle = this.pendingHandles.get(path);
-            if (pendingHandle) {
-              existing.kind = "file-system-access";
-              existing.name = pendingHandle.name || existing.name;
-              existing.path = path;
-              existing.mountedAt = now();
-              await this.storage.saveWorkspace(existing);
-              await this.storage.saveDirectoryHandle(
-                existing.id,
-                pendingHandle
-              );
-              this.pendingHandles.delete(path);
-            }
             return okResponse({
               workspace: this.workspaceViewOf(existing),
               created: false,
             });
           }
-          const pendingHandle = this.pendingHandles.get(path);
           const workspace = await this.storage.saveWorkspace({
             id: uuid(),
             name:
-              pendingHandle?.name ||
               path.split("/").filter(Boolean).at(-1) ||
               "浏览器工作区",
             path,
-            kind: pendingHandle ? "file-system-access" : "indexeddb",
+            kind: "indexeddb",
             sessionIds: [],
             createdAt: now(),
             updatedAt: now(),
           });
-          if (pendingHandle) {
-            await this.storage.saveDirectoryHandle(workspace.id, pendingHandle);
-            this.pendingHandles.delete(path);
-          }
           const view = this.workspaceViewOf(workspace);
           this.publishHost({
             type: "host/workspace-changed",

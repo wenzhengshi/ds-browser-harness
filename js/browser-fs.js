@@ -114,20 +114,9 @@ export class BrowserWorkspaceFS {
   }
 
   async mountDirectory() {
-    if (!("showDirectoryPicker" in window)) {
-      throw new Error("当前浏览器不支持 File System Access API，请使用 Chromium/Edge");
-    }
-    const handle = await window.showDirectoryPicker({ mode: "readwrite" });
-    const workspace = await this.storage.saveWorkspace({
-      ...this.workspace,
-      name: handle.name,
-      kind: "file-system-access",
-      mountedAt: Date.now(),
-    });
-    await this.storage.saveDirectoryHandle(workspace.id, handle);
-    this.workspace = workspace;
-    this.directoryHandle = handle;
-    return workspace;
+    throw new Error(
+      "已禁用真实目录挂载，请使用“导入手机文件”或“导入文件夹”"
+    );
   }
 
   async getRootHandle() {

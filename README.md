@@ -55,7 +55,7 @@ standalone.html
 - 低内存脚本加载，避免移动端和后台标签页因巨型 data URL 脚本卡死
 - 每个对话独立的 IndexedDB 文件工作区，附件与生成文件不会跨对话混入
 - IndexedDB 虚拟文件工作区
-- 挂载 Chromium/Edge 本地文件夹
+- 手机和电脑统一导入多个文件或文件夹到当前对话虚拟工作区
 - 文本文件、二进制文件、ZIP 和任意字节写入
 - PNG/JPEG/WebP/GIF/SVG 图片预览与下载
 - 浏览器内图片识别
@@ -102,7 +102,7 @@ $env:DS_BROWSER_HARNESS_API_KEY="your-key"
 - Chromium 或 Edge
 - MP4 生成依赖浏览器的 MediaRecorder/WebCodecs 支持
 - 若不支持 MP4，可使用 WebM
-- 挂载本地文件夹依赖 File System Access API
+- 文件导入使用浏览器文件选择器；文件夹选择能力取决于手机浏览器
 
 ## 安全
 
@@ -110,6 +110,7 @@ $env:DS_BROWSER_HARNESS_API_KEY="your-key"
 - API Key 不写入 HTML 源码
 - 模型生成的 JavaScript 在 Worker 或受限上下文中执行
 - 不提供宿主机 Shell、Python、Node 或 ffmpeg 执行接口
+- 不请求真实本地目录的读写权限，只处理导入后的虚拟工作区副本
 - 浏览器服务默认仅监听 `127.0.0.1`
 
 ## 开发说明

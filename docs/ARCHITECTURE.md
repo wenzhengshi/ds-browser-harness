@@ -4,7 +4,7 @@
 - `app-chunks/`: sequentially loaded application scripts for low browser heap usage
 - `server.mjs`: local static server and web-search/read proxy
 - `js/idb.js`: IndexedDB persistence and per-conversation workspace allocation
-- `js/browser-fs.js`: virtual and mounted-file workspace
+- `js/browser-fs.js`: IndexedDB-backed virtual file workspace
 - `js/tools.js`: browser tools
 - `js/browser-generators.js`: browser-native generator registry
 - `js/llm.js`: OpenAI/Anthropic-compatible streaming adapters

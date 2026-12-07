@@ -11031,9 +11031,6 @@
           justify-content: center !important;
           margin: 0 !important;
         }
-        .chat-demo-harness-drawer-actions [data-action="mount"] {
-          display: none;
-        }
         textarea.d96f2d2a {
           scrollbar-width: none !important;
         }
@@ -11135,7 +11132,6 @@
       <div class="chat-demo-harness-drawer-actions">
         <button type="button" class="chat-demo-harness-action" data-action="import-files" title="复制到当前对话工作区，不修改手机原文件">导入手机文件</button>
         <button type="button" class="chat-demo-harness-action" data-action="import-folder" title="复制到当前对话工作区，不修改手机原文件">导入文件夹</button>
-        <button type="button" class="chat-demo-harness-action" data-action="mount">挂载本地文件夹</button>
         <button type="button" class="chat-demo-harness-action" data-action="refresh">刷新</button>
       </div>
       <div class="chat-demo-harness-drawer-body">
@@ -11160,26 +11156,6 @@
     drawer
       .querySelector('[data-action="import-folder"]')
       .addEventListener("click", () => pickAndImportFiles(true));
-    drawer
-      .querySelector('[data-action="mount"]')
-      .addEventListener("click", async () => {
-        try {
-          await loadHarnessContext();
-          harnessState.workspace =
-            await harnessState.fs.mountDirectory();
-          harnessState.tools = harnessState.tools;
-          addActivity(
-            `已挂载 ${harnessState.workspace.name || "本地文件夹"}`,
-            "done"
-          );
-          await refreshWorkspaceFiles();
-        } catch (error) {
-          addActivity(
-            `挂载失败：${error?.message || error}`,
-            "error"
-          );
-        }
-      });
     drawer
       .querySelector('[data-action="refresh"]')
       .addEventListener("click", () => {
