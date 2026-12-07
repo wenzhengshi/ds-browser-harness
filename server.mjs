@@ -1,12 +1,28 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import {
+  brotliCompress,
+  constants as zlibConstants,
+} from "node:zlib";
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const port = Number(process.argv.at(-1)) || 8899;
 const credentialRef = "DS_BROWSER_HARNESS_API_KEY";
+const brotliCompressAsync = promisify(brotliCompress);
+const brotliCache = new Map();
+const brotliExtensions = new Set([
+  ".css",
+  ".html",
+  ".js",
+  ".json",
+  ".map",
+  ".svg",
+  ".webmanifest",
+]);
 
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
@@ -309,14 +325,51 @@ async function serveCredential(request, response) {
 
 async function serveFile(request, response, filePath) {
   const info = await stat(filePath);
-  response.writeHead(200, {
+  const contentType =
+    mimeTypes[extname(filePath).toLowerCase()] ||
+    "application/octet-stream";
+  const headers = {
     "access-control-allow-origin": "*",
     "cache-control": "no-cache",
     "content-length": info.size,
-    "content-type":
-      mimeTypes[extname(filePath).toLowerCase()] ||
-      "application/octet-stream",
-  });
+    "content-type": contentType,
+  };
+  const acceptsBrotli = /\bbr\b/i.test(
+    String(request.headers["accept-encoding"] || "")
+  );
+  if (
+    acceptsBrotli &&
+    info.size >= 1024 &&
+    brotliExtensions.has(extname(filePath).toLowerCase())
+  ) {
+    const cacheKey = `${filePath}:${info.size}:${info.mtimeMs}`;
+    let compressed = brotliCache.get(cacheKey);
+    if (!compressed) {
+      const source = await readFile(filePath);
+      compressed = await brotliCompressAsync(source, {
+        params: {
+          [zlibConstants.BROTLI_PARAM_MODE]:
+            zlibConstants.BROTLI_MODE_TEXT,
+          [zlibConstants.BROTLI_PARAM_QUALITY]: 5,
+          [zlibConstants.BROTLI_PARAM_SIZE_HINT]: source.length,
+        },
+      });
+      brotliCache.set(cacheKey, compressed);
+    }
+    response.writeHead(200, {
+      ...headers,
+      "content-encoding": "br",
+      "content-length": compressed.length,
+      vary: "Accept-Encoding",
+    });
+    if (request.method === "HEAD") {
+      response.end();
+      return;
+    }
+    response.end(compressed);
+    return;
+  }
+  response.writeHead(200, headers);
   if (request.method === "HEAD") {
     response.end();
     return;
@@ -421,6 +474,10 @@ const server = createServer(async (request, response) => {
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
       sendJson(response, 405, { error: "method-not-allowed" });
+      return;
+    }
+    if (url.pathname === "/" || url.pathname === "/index.html") {
+      await serveFile(request, response, resolve(root, "app.html"));
       return;
     }
     if (url.pathname === "/chat-demo-harness.html") {
